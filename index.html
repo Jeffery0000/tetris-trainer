@@ -10,20 +10,19 @@
 <body>
 <nav id="nav"></nav>
 <main>
-  <section class="side left">
-    <div class="box"><h2>Hold</h2><canvas id="hold" width="200" height="130"></canvas></div>
-    <dl id="stats"></dl>
-  </section>
+  <section class="side"><h2>Hold</h2><canvas id="hold" width="200" height="116"></canvas><dl id="stats"></dl></section>
   <section class="well"><canvas id="board"></canvas><div id="toast" role="status"></div></section>
-  <section class="side"><div class="box"><h2>Next</h2><canvas id="next" width="200" height="590"></canvas></div></section>
+  <section class="side"><h2>Next</h2><canvas id="next" width="200" height="580"></canvas></section>
   <section id="coach">
-    <p class="tag" id="tag"></p><h1 id="title"></h1><p id="text"></p>
-    <div id="move"></div>
+    <h1 id="name"></h1>
+    <div id="picks" class="fields"></div>
+    <div class="now"><p id="tag"></p><p id="title"></p><p id="text"></p><div id="move"></div></div>
     <div class="row"><button id="watch">Watch</button><button id="undo">Undo</button><button id="restart">Restart</button></div>
-    <label><input type="checkbox" id="o-hints">Show where pieces go</label>
-    <label><input type="checkbox" id="o-friendly">Friendly pieces</label>
-    <p class="note">Off = fully random, like a real game.</p>
-    <label><input type="checkbox" id="o-retry">Give wrong pieces back</label>
+    <div id="toggles">
+      <label><input type="checkbox" id="o-hints">Show where pieces go</label>
+      <label><input type="checkbox" id="o-friendly">Only give me pieces that work</label>
+      <label><input type="checkbox" id="o-retry">Give wrong pieces back</label>
+    </div>
   </section>
 </main>
 <dialog id="settings">

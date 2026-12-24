@@ -2,7 +2,7 @@
 // Placements come from the tutorial by int-asterisk-p (one of the pattern's developers).
 import { H, reach, lock, cellKey, SHAPES } from './engine.js';
 
-export const OPENER = [
+const LONG = [
   { pl: { J: '00 10 11 12', T: '20 21 31 22', S: '30 40 41 51', L: '60 70 80 81', I: '90 91 92 93', Z: '71 72 82 83', O: '84 94 85 95' } },
   { pl: { I: '01 02 03 04', Z: '13 14 24 25', J: '23 33 34 35', S: '32 42 43 53', T: '61 62 63 52', L: '73 74 75 65', O: '86 96 87 97' }, clr: { T: [1, 2, 3] } },
   { pl: { T: '50 41 51 61', J: '02 03 04 14', L: '12 13 23 33', Z: '24 25 35 36', S: '73 74 64 65', O: '75 85 76 86', I: '95 96 97 98' }, clr: { T: [0, 1] } },
@@ -12,6 +12,13 @@ export const OPENER = [
     alt: [{ L: '12 13 14 04', J: '24 05 15 25' }], clr: { S: [0], T: [1, 2] } },
   { pl: { S: '20 30 31 41', T: '40 32 42 52', J: '03 04 05 15', Z: '13 14 24 25', O: '53 63 54 64', I: '85 86 87 88', L: '97 98 99 89' }, clr: { S: [1], T: [0, 2] } },
 ];
+// The opener from Naru's video guide: ready for the loop after 2 sets of pieces
+const SHORT = [
+  { pl: { S: '00 10 11 21', L: '01 02 12 22', J: '60 70 71 72', O: '80 90 81 91', Z: '50 51 61 62', I: '92 93 94 95', T: '20 30 40 31' }, clr: { T: [0] }, loose: true },
+  { pl: { S: '81 82 72 73', O: '52 62 53 63', J: '02 03 04 14', Z: '12 13 23 24', I: '83 84 85 86', L: '95 96 97 87', T: '40 31 41 51' }, clr: { T: [0, 1] } },
+];
+export const OPENERS = { short: { sets: SHORT, then: { u: false, h: 1, r: 12, d: 0, uneven: false } }, long: { sets: LONG, then: { u: false, h: 1, r: 14, d: 0, uneven: false } } };
+export const opening = (op) => ({ op, stage: 0, bag: 0 });
 const parse = (s) => s.split(' ').map((c) => [+c[0], +c.slice(1)]);
 
 const shiftUp = (cells, y) => cells.map(([x, r]) => [x, r + y]);
@@ -49,7 +56,7 @@ const hearts = (four) => {
 // Tower state: { u: T slot already open at the bottom, h: full heart levels, r: cells in columns 9-10, d: drain step }
 // Returns the bag types that work from here, favourite first.
 export function options(s) {
-  if (s.bag < 6) return ['opener'];
+  if (s.op) return ['opener'];
   if (s.d) return ['drain'];
   const solidRight = s.uneven ? (s.r - 4) / 2 : s.r / 2;
   if (!s.u) return s.h >= 2 && solidRight >= 5 ? ['refill', 'standard'] : ['refill'];
@@ -62,7 +69,7 @@ export function options(s) {
 }
 export function after(s, phase) {
   const n = { ...s, bag: s.bag + 1, uneven: !s.uneven };
-  if (phase === 'opener') return s.bag === 5 ? { bag: 6, u: false, h: 1, r: 14, d: 0, uneven: false } : { bag: s.bag + 1 };
+  if (phase === 'opener') return s.stage + 1 < OPENERS[s.op].sets.length ? { ...s, stage: s.stage + 1, bag: s.bag + 1 } : { ...OPENERS[s.op].then, bag: s.bag + 1 };
   if (phase === 'standard') n.r -= 2;
   if (phase === 'refill') { n.r += 8 - (s.u ? 4 : 2); if (s.u) n.h++; n.u = !s.u; }
   if (phase === 'drain') { n.d = (s.d + 1) % 3; n.r += (s.d ? 8 : 12) - 6; if (!s.d) n.h--; }
@@ -72,15 +79,15 @@ export function after(s, phase) {
 // All the ways to build a bag. Rows are indexes into the board at the start of the bag.
 const layoutCache = new Map();
 function layouts(s, phase) {
-  const id = [phase, s.bag < 6 ? s.bag : '', s.u, s.h, s.d].join(); if (layoutCache.has(id)) return layoutCache.get(id);
+  const id = [phase, s.op ? s.op + s.stage : '', s.u, s.h, s.d].join(); if (layoutCache.has(id)) return layoutCache.get(id);
   const out = [], add = (pl, clr, right) => out.push({ pl, clr, right });
   layoutCache.set(id, out);
   if (phase === 'opener') {
-    const o = OPENER[s.bag], clr = o.clr || {}, fixed = {}, free = {};
+    const o = OPENERS[s.op].sets[s.stage], clr = o.clr || {}, fixed = {}, free = {};
     for (const [p, c] of Object.entries(o.pl)) (clr[p] ? fixed : free)[p] = parse(c);
     const all = tilings(Object.values(free).flat(), Object.keys(free));
     const same = (t) => Object.keys(free).every((p) => cellKey(t[p]) === cellKey(free[p]));
-    for (const t of [...all.filter(same), ...all.filter((t) => !same(t))]) add({ ...fixed, ...t }, clr, []);
+    for (const t of [...all.filter(same), ...all.filter((t) => !same(t))]) out.push({ pl: { ...fixed, ...t }, clr, right: [], loose: o.loose });
     return out;
   }
   const top = s.u ? 1 + 3 * s.h : 3 * s.h - 1;
@@ -110,14 +117,13 @@ function expand(s, frame) {
     const all = new Set(Object.values(v.clr).flat().map((y) => frame[y]));
     return {
       phase, right: v.right, s2: after(s, phase), f2: refill(frame.filter((i) => !all.has(i))),
-      pl: Object.entries(v.pl).map(([p, c]) => ({ p, cells: c.map(([x, y]) => [x, frame[y]]), clr: (v.clr[p] || []).map((y) => frame[y]).sort((a, b) => a - b).join() })),
+      pl: Object.entries(v.pl).map(([p, c]) => ({ p, loose: v.loose, cells: c.map(([x, y]) => [x, frame[y]]), clr: (v.clr[p] || []).map((y) => frame[y]).sort((a, b) => a - b).join() })),
     };
   }));
 }
 // A plan is the bag being built (A) and, once a piece of it is down, the bag after it (B)
 const fresh = (s, frame) => expand(s, frame).map((A) => ({ A, B: null }));
 
-export function startState(bag = 0) { return { bag }; }
 export function newRun(s, rows, ids) {
   ids = ids || rows.map((_, i) => i);
   return { s, rows, ids, nextId: Math.max(...ids) + 1, cands: fresh(s, ids) };
@@ -159,18 +165,18 @@ const cached = (cache, rows, p) => {
 // Legal pattern moves for piece p in one plan
 function moves(run, c, p, cache) {
   const out = [], uses = (side) => side.pl.some((q) => q.p === p) || side.right.includes(p);
-  const tryCells = (cells, clr, side, rest, part, base) => {
+  const tryCells = (cells, clr, side, rest, part, base, loose) => {
     const hit = cached(cache, run.rows, p).get(cellKey(cells));
     if (!hit) return null;
     const res = lock(run.rows, cells), got = res.cleared.map((y) => run.ids[y]).sort((a, b) => a - b).join();
-    if (got !== clr || (clr && !hit.spin)) return null;
+    if (got !== clr || (clr && !hit.spin && !loose)) return null;
     const m = { p, cells, path: hit.path, spin: hit.spin, end: hit.end, res, c: { ...base, [part]: rest } };
     out.push(m); return m;
   };
   const from = (side, part, base) => {
     for (const q of side.pl) if (q.p === p) {
       const cells = q.cells.map(([x, id]) => [x, run.ids.indexOf(id)]);
-      if (cells.every(([, y]) => y >= 0)) tryCells(cells, q.clr, side, { ...side, pl: side.pl.filter((z) => z !== q) }, part, base);
+      if (cells.every(([, y]) => y >= 0)) tryCells(cells, q.clr, side, { ...side, pl: side.pl.filter((z) => z !== q) }, part, base, q.loose);
     }
     if (side.right.includes(p)) {
       const right = side.right.slice(); right.splice(right.indexOf(p), 1);
@@ -232,9 +238,10 @@ function rolled(c) { return empty(c.A) && c.B ? { A: c.B, B: null } : c; }
 
 // Apply what the player actually placed. Returns the new run, or null when it is not part of the pattern.
 export function advance(run, p, cells, spin) {
-  const key = cellKey(cells), cache = new Map(), kept = new Map(); let next = null;
+  // the piece is already there, so any way of getting it there counts (including waiting for gravity)
+  const key = cellKey(cells), here = new Map([[key, { spin, path: [] }]]), cache = { get: () => here }, kept = new Map(); let next = null;
   for (const c of run.cands) for (const m of moves(run, c, p, cache)) {
-    if (cellKey(m.cells) !== key || (m.res.cleared.length && !spin)) continue;
+    if (cellKey(m.cells) !== key) continue;
     next = next || step(run, m); kept.set(left(m.c.A) + left(m.c.B), m.c);
   }
   if (!next) return null;
@@ -245,15 +252,15 @@ export function advance(run, p, cells, spin) {
 }
 
 // Board at the start of a bag, for jumping straight into any lesson
-export function boardFor(target) {
-  let at = { run: newRun({ bag: 0 }, new Array(H).fill(0)), owner: new Array(H).fill(0).map(() => Array(10).fill('')) };
+export function boardFor(target, op = 'short') {
+  let at = { run: newRun(opening(op), new Array(H).fill(0)), owner: new Array(H).fill(0).map(() => Array(10).fill('')) };
   const finish = (st, rest, goal) => {
     if (!rest.length) return st.run.s.bag === goal ? st : null;
     for (const p of rest) {
       const seen = new Set();
       for (const m of st.run.cands.flatMap((c) => moves(st.run, c, p, new Map()))) {
         const k = cellKey(m.cells); if (seen.has(k)) continue; seen.add(k);
-        let owner = st.owner.map((r) => r.slice()); for (const [x, y] of m.cells) owner[y][x] = p;
+        let owner = st.owner.map((r) => r.slice()); for (const [x, y] of m.cells) owner[y][x] = p + st.run.s.bag;
         owner = owner.filter((_, y) => !m.res.cleared.includes(y)); while (owner.length < H) owner.push(Array(10).fill(''));
         const done = finish({ run: advance(st.run, p, m.cells, m.spin), owner }, rest.filter((q) => q !== p), goal); if (done) return done;
       }

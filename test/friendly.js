@@ -1,13 +1,12 @@
 // Plays full games through the same Game class the page uses, with friendly pieces.
 import { Game } from '../js/game.js';
-import { LESSONS } from '../js/lessons.js';
 import { hint, friendlyBag } from '../js/mech.js';
 import { show } from './sim.js';
 import { rng } from '../js/engine.js';
 const [, , lesson, bags, seeds, from = 1] = process.argv; const out = [];
 for (let i = +from; i < +from + +seeds; i++) {
   const r = rng(i * 104729), inbox = [], w = (d) => inbox.push(d); let slow = 0, wrong = 0;
-  const g = new Game(lesson, { friendly: true, retry: true }, w);
+  const g = new Game('mech', lesson, { friendly: true, retry: true, opener: process.env.OP || 'short' }, w);
   while (g.bags < +bags && !g.over) {
     while (inbox.length) { const d = inbox.shift(), t = performance.now(); g.receive(d.type === 'bag' ? { ...d, bag: friendlyBag(d.run, d.hold, d.queue, d.canHold, r) } : { ...d, hint: hint(d.run, d.hold, d.queue, d.canHold) }); slow = Math.max(slow, performance.now() - t); }
     if (g.stuck || !g.hint) {

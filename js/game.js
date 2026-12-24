@@ -1,21 +1,22 @@
 import { H, spawn, cellsOf, fits, landing, rotate, shift, drop, lock, bagger } from './engine.js';
 import { advance, boardFor, slim } from './mech.js';
-import { LESSONS } from './lessons.js';
+import { MODES, STARTS } from './lessons.js';
 
 export const NEXT = 5;
 const starts = new Map();
 
 // Rules of one game. Knows nothing about the screen or the keyboard.
 export class Game {
-  constructor(lessonId, opts, ask, epoch = 0) {
-    Object.assign(this, { lesson: LESSONS.find((l) => l.id === lessonId), opts, send: ask });
-    this.coached = !!this.lesson.start; this.epoch = epoch; this.reset();
+  constructor(modeId, start, opts, ask, epoch = 0) {
+    Object.assign(this, { lesson: MODES.find((l) => l.id === modeId), start, opts, send: ask });
+    this.coached = this.lesson.id === 'mech'; this.epoch = epoch; this.reset();
   }
   reset() {
     this.epoch++; this.deal = this.epoch;
     if (this.coached) {
-      if (!starts.has(this.lesson.id)) starts.set(this.lesson.id, boardFor(this.lesson.start));
-      const b = starts.get(this.lesson.id); this.run = b.run; this.rows = b.run.rows; this.owner = b.owner;
+      const id = this.start + this.opts.opener;
+      if (!starts.has(id)) starts.set(id, boardFor((STARTS.find((x) => x.id === this.start) || STARTS[0]).at, this.opts.opener));
+      const b = starts.get(id); this.run = b.run; this.rows = b.run.rows; this.owner = b.owner;
     } else { this.run = null; this.rows = Array(H).fill(0); this.owner = this.rows.map(() => Array(10).fill('')); }
     Object.assign(this, { q: [], hold: '', canHold: true, undoStack: [], hint: null, stuck: false, off: false, over: false, done: false, asked: false,
       pieces: 0, lines: 0, keys: 0, mistakes: 0, bags: 0, b2b: 0, label: '', time: 0, started: false });
@@ -86,7 +87,7 @@ export class Game {
     if (this.coached && !this.off && !run) this.off = true;
     if (run && run.finished) this.bags++;
     this.run = run;
-    this.owner = this.owner.map((r) => r.slice()); for (const [x, y] of cells) this.owner[y][x] = p;
+    this.owner = this.owner.map((r) => r.slice()); for (const [x, y] of cells) this.owner[y][x] = p + '#' + this.pieces;
     this.owner = this.owner.filter((_, y) => !res.cleared.includes(y)); while (this.owner.length < H) this.owner.push(Array(10).fill(''));
     this.rows = res.rows; this.pieces++; const n = res.cleared.length; this.lines += n;
     if (n) {

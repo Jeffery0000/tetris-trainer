@@ -1,16 +1,16 @@
 import { SHAPES, cellsOf } from './engine.js';
 import { Game, NEXT } from './game.js';
-import { LESSONS, describe } from './lessons.js';
+import { MODES, STARTS, describe } from './lessons.js';
 
 const $ = (id) => document.getElementById(id);
 const F = 1000 / 60;
 const DEFAULTS = {
-  das: 10, arr: 0.9, dcd: 1, gravity: 'off', guard: true, hints: true, friendly: true, retry: true, best: 0, pb: 0, lesson: 'full',
+  das: 10, arr: 0.9, dcd: 1, gravity: 'normal', v: 2, guard: true, hints: true, friendly: true, retry: true, best: 0, pb: 0, mode: 'mech', opener: 'short', start: 'begin',
   keys: { left: 'ArrowLeft', right: 'ArrowRight', soft: 'ArrowDown', hard: 'Space', cw: 'ArrowUp', cw2: 'KeyX', ccw: 'KeyZ', r180: 'KeyA', hold: 'KeyC', hold2: 'ShiftLeft', undo: 'Backspace', restart: 'KeyR' },
 };
 const KEYNAMES = { left: 'Left', right: 'Right', soft: 'Soft drop', hard: 'Hard drop', cw: 'Turn right', cw2: 'Turn right (2nd)', ccw: 'Turn left', r180: 'Turn 180', hold: 'Hold', hold2: 'Hold (2nd)', undo: 'Undo', restart: 'Restart' };
 let opts = structuredClone(DEFAULTS);
-try { const o = JSON.parse(localStorage.tetrisTrainer || '{}'); opts = { ...opts, ...o, keys: { ...opts.keys, ...o.keys } }; } catch { /* first visit */ }
+try { const o = JSON.parse(localStorage.tetrisTrainer || '{}'); if (o.das !== undefined && !o.v) { o.gravity = 'normal'; o.v = 2; } opts = { ...opts, ...o, keys: { ...opts.keys, ...o.keys } }; } catch { /* first visit */ }
 const store = () => { try { localStorage.tetrisTrainer = JSON.stringify(opts); } catch { /* private window */ } };
 const keyName = (c) => ({ ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', ShiftLeft: 'Shift', ShiftRight: 'R Shift' }[c] || c.replace(/^(Key|Digit)/, ''));
 
@@ -28,6 +28,7 @@ const held = new Set(), side = { left: 0, right: 0 };
 let last = 0, dir = '', arrLeft = 0, pauseUntil = 0, guardUntil = 0, fallAt = 0, lockAt = 0, resets = 0;
 function update(now) {
   const dt = Math.max(0, now - last); last = now;
+  if (held.has('soft') && !watching) game.soft(); // soft drop goes before sideways movement
   if (dir && game.live) {
     const das = opts.das * F, arr = opts.arr * F, before = side[dir];
     side[dir] += dt;
@@ -37,7 +38,6 @@ function update(now) {
       if (arr <= 0) while (step(dx)); else while (arrLeft >= arr) { arrLeft -= arr; if (!step(dx)) { arrLeft = 0; break; } }
     }
   }
-  if (held.has('soft') && !watching) game.soft();
   gravity(now);
 }
 function step(dx) { const ok = game.move(dx); if (ok) { touched(); if (held.has('soft')) game.soft(); } return ok; }
@@ -45,7 +45,7 @@ const speed = () => (game.lesson.id === 'sprint' ? 'normal' : opts.gravity);
 function touched() { if (lockAt && resets < 15) { lockAt = last + 500; resets++; } }
 function newPiece() { fallAt = last; lockAt = 0; resets = 0; }
 function gravity(now) {
-  if (!game.live || speed() === 'off' || watching || (game.lesson.id === 'sprint' && !game.started)) { fallAt = now; return; }
+  if (!game.live || speed() === 'off' || watching || !game.started || game.stuck || $('settings').open) { fallAt = now; lockAt = 0; return; }
   const each = speed() === 'slow' ? 2000 : 833; let n = 0;
   while (now - fallAt >= each && n++ < 40) { fallAt += each; if (game.fall()) lockAt = 0; }
   if (game.ghostY === game.cur.y) { if (!lockAt) lockAt = now + 500; else if (now >= lockAt) { place(); if (opts.guard) guardUntil = now + 120; } } else lockAt = 0;
@@ -55,7 +55,7 @@ function place() {
   if (r === 'wrong') wrongAt = last;
   if (r === 'ok') {
     labelAt = last;
-    if (game.bags > opts.best && !watching && game.lesson.id === 'full') { opts.best = game.bags; store(); }
+    if (game.bags > opts.best && !watching && game.coached && game.start === 'begin') { opts.best = game.bags; store(); }
     if (game.done) { const t = game.time; game.newPb = !opts.pb || t < opts.pb; if (game.newPb) { opts.pb = t; store(); } }
   }
   panel();
@@ -107,18 +107,26 @@ function watchStep(now) {
 }
 
 // ---------- drawing ----------
-const COLOR = { I: '#35c9c0', J: '#5a63e8', L: '#f08a3c', O: '#f0c93a', S: '#7fce3b', T: '#c44fd0', Z: '#ea4458' };
+const COLOR = { I: '#0f9bd7', J: '#2f4fc4', L: '#d65a0c', O: '#d99a08', S: '#58a005', T: '#a32c86', Z: '#c81638' };
 const board = $('board'), ctx = board.getContext('2d'), SEE = 23;
 let size = 30, startAt = 0, wrongAt = -1e9, labelAt = -1e9;
 function resize() {
-  size = Math.max(16, Math.min(40, Math.floor((innerHeight - 40) / SEE))); const r = devicePixelRatio || 1;
+  size = Math.max(16, Math.min(40, Math.floor((innerHeight - 40) / SEE), Math.floor((innerWidth - (innerWidth <= 1080 ? 132 + 2 * 78 + 214 + 62 : 168 + 2 * 96 + 264 + 104)) / 10))); const r = devicePixelRatio || 1;
   board.width = size * 10 * r; board.height = size * SEE * r; board.style.width = size * 10 + 'px'; board.style.height = size * SEE + 'px'; ctx.setTransform(r, 0, 0, r, 0, 0);
 }
 addEventListener('resize', resize);
 const X = (x) => x * size, Y = (y) => (SEE - 1 - y) * size;
-function block(x, y, color, alpha = 1) {
-  ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.fillRect(X(x), Y(y), size, size);
-  ctx.globalAlpha = alpha * 0.25; ctx.fillStyle = '#fff'; ctx.fillRect(X(x), Y(y), size, Math.max(2, size * 0.12)); ctx.globalAlpha = 1;
+const shade = (hex, k) => '#' + [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16); return Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)).toString(16).padStart(2, '0'); }).join('');
+// One piece reads as one solid shape: dark gaps between pieces, soft lines inside them
+function shape(cells, color) {
+  const has = new Set(cells.map((c) => c.join())), g = Math.max(1, Math.round(size / 18));
+  for (const [x, y] of cells) {
+    const n = (a, c) => has.has(a + ',' + c), l = X(x), t = Y(y), up = n(x, y + 1), dn = n(x, y - 1), lf = n(x - 1, y), rt = n(x + 1, y);
+    ctx.fillStyle = '#050608'; ctx.fillRect(l, t, size, size);
+    const x0 = l + (lf ? 0 : g), x1 = l + size - (rt ? 0 : g), y0 = t + (up ? 0 : g), y1 = t + size - (dn ? 0 : g);
+    ctx.fillStyle = color; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.fillStyle = shade(color, -0.2); if (lf) ctx.fillRect(l, y0, 1, y1 - y0); if (up) ctx.fillRect(x0, t, x1 - x0, 1);
+  }
 }
 // Outline around a group of cells, with no lines between them
 function outline(cells, color, width) {
@@ -134,62 +142,81 @@ function outline(cells, color, width) {
 }
 function draw(now) {
   const w = size * 10, top = Y(19);
-  ctx.clearRect(0, 0, w, size * SEE); ctx.fillStyle = '#0b0c0f'; ctx.fillRect(0, top, w, size * 20);
-  ctx.strokeStyle = '#ffffff12'; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.clearRect(0, 0, w, size * SEE); ctx.fillStyle = '#000'; ctx.fillRect(0, top, w, size * 20);
+  ctx.strokeStyle = '#ffffff17'; ctx.lineWidth = 1; ctx.beginPath();
   for (let x = 1; x < 10; x++) { ctx.moveTo(X(x) + 0.5, top); ctx.lineTo(X(x) + 0.5, size * SEE); }
   for (let y = 0; y < 20; y++) { ctx.moveTo(0, Y(y) + 0.5); ctx.lineTo(w, Y(y) + 0.5); } ctx.stroke();
+  // the stack
+  const groups = new Map();
+  for (let y = 0; y < SEE; y++) for (let x = 0; x < 10; x++) { const o = game.owner[y][x]; if (o) { if (!groups.has(o)) groups.set(o, []); groups.get(o).push([x, y]); } }
+  if (game.over) ctx.globalAlpha = 0.4;
+  for (const [o, cells] of groups) shape(cells, COLOR[o[0]]);
+  ctx.globalAlpha = 1;
+  // pieces that come later: thin outline only, so they never look like real blocks
   const h = opts.hints && game.hint;
-  if (h) for (const q of h.rest) for (const [x, y] of q.cells) if (y < SEE) { ctx.globalAlpha = 0.3; ctx.fillStyle = COLOR[q.p]; ctx.fillRect(X(x) + 1, Y(y) + 1, size - 2, size - 2); ctx.globalAlpha = 1; }
-  for (let y = 0; y < SEE; y++) for (let x = 0; x < 10; x++) if (game.owner[y][x]) block(x, y, COLOR[game.owner[y][x]], game.over ? 0.4 : 1);
-  if (h) { ctx.globalAlpha = 0.32; ctx.fillStyle = COLOR[h.p]; for (const [x, y] of h.cells) ctx.fillRect(X(x), Y(y), size, size); ctx.globalAlpha = 1; outline(h.cells, '#fff', 3); }
+  if (h) for (const q of h.rest) { ctx.globalAlpha = 0.55; outline(q.cells, COLOR[q.p], 1.5); ctx.globalAlpha = 1; }
   if (game.cur && !game.done) {
-    outline(cellsOf({ ...game.cur, y: game.ghostY }), COLOR[game.cur.p], 2);
-    for (const [x, y] of cellsOf(game.cur)) if (y < SEE) block(x, y, COLOR[game.cur.p]);
+    // landing shadow: see-through fill
+    ctx.globalAlpha = 0.45; ctx.fillStyle = COLOR[game.cur.p];
+    for (const [x, y] of cellsOf({ ...game.cur, y: game.ghostY })) ctx.fillRect(X(x) + 1, Y(y) + 1, size - 2, size - 2);
+    ctx.globalAlpha = 1;
   }
+  if (h) outline(h.cells, '#fff', Math.max(3, size / 8));
+  if (game.cur && !game.done) shape(cellsOf(game.cur), COLOR[game.cur.p]);
   if (now - wrongAt < 450) { ctx.globalAlpha = 1 - (now - wrongAt) / 450; ctx.fillStyle = '#ff2338'; for (const [x, y] of game.wrong) ctx.fillRect(X(x), Y(y), size, size); ctx.globalAlpha = 1; }
-  ctx.strokeStyle = '#d9dce3'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(1, top); ctx.lineTo(1, size * SEE - 1); ctx.lineTo(w - 1, size * SEE - 1); ctx.lineTo(w - 1, top); ctx.stroke();
+  ctx.strokeStyle = '#6b6f77'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(1, top); ctx.lineTo(1, size * SEE - 1); ctx.lineTo(w - 1, size * SEE - 1); ctx.lineTo(w - 1, top); ctx.stroke();
 }
 function mini(cv, list, dim) {
   const c = cv.getContext('2d'), s = 38; c.clearRect(0, 0, cv.width, cv.height); c.globalAlpha = dim ? 0.35 : 1;
   list.forEach((p, i) => {
     const cells = SHAPES[p][0], xs = cells.map((q) => q[0]), ys = cells.map((q) => q[1]), w = Math.max(...xs) - Math.min(...xs) + 1, h = Math.max(...ys) - Math.min(...ys) + 1;
-    for (const [x, y] of cells) { c.fillStyle = COLOR[p]; c.fillRect((200 - w * s) / 2 + (x - Math.min(...xs)) * s, i * 116 + (116 - h * s) / 2 + (Math.max(...ys) - y) * s, s - 1, s - 1); }
+    for (const [x, y] of cells) { c.fillStyle = COLOR[p]; const l = (200 - w * s) / 2 + (x - Math.min(...xs)) * s, t = i * 116 + (116 - h * s) / 2 + (Math.max(...ys) - y) * s;
+      c.fillRect(l, t, s - 1, s - 1); }
   });
 }
 const clock = (ms) => { const t = ms / 1000, m = Math.floor(t / 60); return (m ? m + ':' + (t % 60).toFixed(2).padStart(5, '0') : t.toFixed(2)); };
 function stats() {
   const t = game.started ? (game.done ? game.time : last - startAt) : 0; if (!game.done && !game.over) game.time = t;
-  const list = game.coached ? [['Bags', game.bags], ['Best run', opts.best], ['Back-to-back', game.b2b], ['Mistakes', game.mistakes]]
+  const list = game.coached ? [['Sets of 7', game.bags], ['Best', opts.best], ['Back-to-back', game.b2b], ['Mistakes', game.mistakes]]
     : [['Time', clock(game.time)], ['Lines', game.lesson.id === 'sprint' ? Math.max(0, 40 - game.lines) + ' left' : game.lines], ['Pieces / sec', game.time ? (game.pieces / game.time * 1000).toFixed(2) : '0.00'], ['Keys / piece', game.pieces ? (game.keys / game.pieces).toFixed(2) : '0.00'], ['Best time', opts.pb ? clock(opts.pb) : 'None']];
   const html = list.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join(''); if (stats.html !== html) $('stats').innerHTML = stats.html = html;
 }
 function panel() {
-  document.body.classList.toggle('plain', !game.coached);
   mini($('hold'), game.hold ? [game.hold] : [], !game.canHold); mini($('next'), game.q.slice(1, NEXT + 1));
-  let msg = '';
-  if (game.over) msg = `Topped out. Press ${keyName(opts.keys.restart)}.`;
-  else if (game.done) msg = `${clock(game.time)}${game.newPb ? ' New best' : ''}`;
-  else if (game.off) msg = `Off the pattern. Press ${keyName(opts.keys.undo)} to undo.`;
-  else if (game.stuck) msg = game.run.s.bag === 0 && !game.pieces ? `This start can't be made. Press ${keyName(opts.keys.restart)}.` : `No clean next move. ${keyName(opts.keys.undo)} to undo, ${keyName(opts.keys.restart)} to restart.`;
+  let msg = ''; const key = (k) => keyName(opts.keys[k]);
+  if (game.over) msg = `Topped out. ${key('restart')} to restart`;
+  else if (game.done) msg = `${clock(game.time)}${game.newPb ? ', new best' : ''}`;
+  else if (game.off) msg = `Off the pattern. ${key('undo')} to undo`;
+  else if (game.stuck) msg = `No good move left. ${key('undo')} to undo, ${key('restart')} to restart`;
   $('toast').textContent = msg;
-  if (!game.coached) { $('tag').textContent = 'Play'; $('title').textContent = game.lesson.name; $('text').textContent = 'No coach. Use this to check the feel.'; return; }
-  const h = game.hint; if (!game.run) return;
-  if (h || game.stuck) { const d = describe(game.run.s, h ? h.phase : 'standard'); if (h || game.run.s.bag < 6) { $('tag').textContent = d.tag; $('title').textContent = d.title; $('text').textContent = d.text; } }
-  if (!h || !opts.hints) { $('move').innerHTML = ''; return; }
-  const chip = (k) => (k.startsWith('far') ? `<kbd class="held">${keyName(opts.keys[k.slice(3)])} to wall</kbd>` : `<kbd>${keyName(opts.keys[k])}</kbd>`);
-  $('move').innerHTML = `${h.p} piece${h.spin && h.clears ? ', spin' : ''}<div class="chips">${h.useHold ? chip('hold') : ''}${h.path.map(chip).join('')}${chip('hard')}</div>`;
+  for (const el of [document.querySelector('.now'), $('toggles'), $('watch')]) el.hidden = !game.coached;
+  const h = game.hint; if (!game.coached || !game.run) return;
+  if (h || (game.stuck && game.run.s.op)) { const d = describe(game.run.s, h && h.phase); for (const k of ['tag', 'title', 'text']) $(k).textContent = d[k]; }
+  const chip = (k) => (k.startsWith('far') ? `<kbd>${key(k.slice(3))} to wall</kbd>` : `<kbd>${key(k)}</kbd>`);
+  $('move').innerHTML = h && opts.hints ? `${h.p} piece${h.spin && h.clears ? ', spin it in' : ''}<div class="chips">${h.useHold ? chip('hold') : ''}${h.path.map(chip).join('')}${chip('hard')}</div>` : '';
 }
 function restart() { stopWatch(); game.reset(); newPiece(); panel(); }
 function open(id) {
-  opts.lesson = id; store(); stopWatch();
-  game = new Game(id, opts, ask, epochBase += 1e6);
+  opts.mode = id; store(); stopWatch();
+  for (const k of ['tag', 'title', 'text', 'move']) $(k).textContent = '';
+  $('name').textContent = MODES.find((m) => m.id === id).name; picks();
+  game = new Game(id, opts.start, opts, ask, epochBase += 1e6);
   newPiece(); for (const b of $('nav').querySelectorAll('[data-id]')) b.setAttribute('aria-current', b.dataset.id === id);
-  $('tag').textContent = $('title').textContent = $('text').textContent = ''; $('move').innerHTML = ''; panel();
+  panel();
+}
+function picks() {
+  const box = $('picks'); box.innerHTML = ''; if (opts.mode !== 'mech') return;
+  const add = (name, k, list) => {
+    const l = document.createElement('label'), c = document.createElement('select'); if (!list.some((x) => x.id === opts[k])) opts[k] = list[0].id;
+    for (const x of list) c.add(new Option(x.name, x.id, false, x.id === opts[k])); c.onchange = () => { opts[k] = c.value; c.blur(); open('mech'); }; l.append(name, c); box.append(l);
+  };
+  add('Opener', 'opener', [{ id: 'short', name: 'Short (2 parts)' }, { id: 'long', name: 'Long (6 parts)' }]);
+  add('Start at', 'start', STARTS.filter((x) => !x.op || x.op === opts.opener));
 }
 
 // ---------- menus ----------
 let group = '';
-for (const l of LESSONS) {
+for (const l of MODES) {
   if (l.group !== group) { const h = document.createElement('h2'); h.textContent = group = l.group; $('nav').append(h); }
   const b = document.createElement('button'); b.textContent = l.name; b.dataset.id = l.id; b.onclick = () => { b.blur(); open(l.id); }; $('nav').append(b);
 }
@@ -221,6 +248,6 @@ $('defaults').onclick = () => { const { das, arr, dcd, gravity, guard, keys } = 
 $('settings').addEventListener('close', panel);
 
 if (location.hostname === "localhost") Object.defineProperty(globalThis, "game", { get: () => game }); // for testing
-resize(); open(LESSONS.some((l) => l.id === opts.lesson) ? opts.lesson : 'full');
+resize(); open(MODES.some((l) => l.id === opts.mode) ? opts.mode : 'mech');
 last = performance.now();
 (function frame() { const now = Math.max(last, performance.now()); update(now); watchStep(now); draw(now); stats(); requestAnimationFrame(frame); })();
