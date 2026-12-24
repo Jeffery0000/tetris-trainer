@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tetris Trainer</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 6'><path fill='%23ff4d5e' d='M0 1h2v1h2V1h2v2H5v1H4v1H2V4H1V3H0z'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav id="nav"></nav>
+<main>
+  <section class="side left">
+    <div class="box"><h2>Hold</h2><canvas id="hold" width="200" height="130"></canvas></div>
+    <dl id="stats"></dl>
+  </section>
+  <section class="well"><canvas id="board"></canvas><div id="toast" role="status"></div></section>
+  <section class="side"><div class="box"><h2>Next</h2><canvas id="next" width="200" height="590"></canvas></div></section>
+  <section id="coach">
+    <p class="tag" id="tag"></p><h1 id="title"></h1><p id="text"></p>
+    <div id="move"></div>
+    <div class="row"><button id="watch">Watch</button><button id="undo">Undo</button><button id="restart">Restart</button></div>
+    <label><input type="checkbox" id="o-hints">Show where pieces go</label>
+    <label><input type="checkbox" id="o-friendly">Friendly pieces</label>
+    <p class="note">Off = fully random, like a real game.</p>
+    <label><input type="checkbox" id="o-retry">Give wrong pieces back</label>
+  </section>
+</main>
+<dialog id="settings">
+  <form method="dialog">
+    <h1>Settings</h1>
+    <div class="cols"><div><h2>Handling</h2><div id="handling"></div></div><div><h2>Keys</h2><div id="keys"></div></div></div>
+    <div class="row"><button type="button" id="defaults">Reset to default</button><button class="main">Done</button></div>
+  </form>
+</dialog>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
