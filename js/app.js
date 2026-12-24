@@ -108,7 +108,7 @@ function watchStep(now) {
 }
 
 // ---------- drawing ----------
-const COLOR = { G: '#5b5f66', I: '#0f9bd7', J: '#2f4fc4', L: '#d65a0c', O: '#d99a08', S: '#58a005', T: '#a32c86', Z: '#c81638' };
+const COLOR = { G: '#6a6a6a', I: '#0f9bd7', J: '#2141c6', L: '#e35b02', O: '#e39f02', S: '#59b101', T: '#af298a', Z: '#d70f37' };
 const board = $('board'), ctx = board.getContext('2d'), SEE = 23;
 let size = 30, startAt = 0, wrongAt = -1e9, labelAt = -1e9;
 function resize() {
@@ -117,18 +117,8 @@ function resize() {
 }
 addEventListener('resize', resize);
 const X = (x) => x * size, Y = (y) => (SEE - 1 - y) * size;
-const shade = (hex, k) => '#' + [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16); return Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)).toString(16).padStart(2, '0'); }).join('');
-// One piece reads as one solid shape: dark gaps between pieces, soft lines inside them
-function shape(cells, color) {
-  const has = new Set(cells.map((c) => c.join())), g = Math.max(1, Math.round(size / 18));
-  for (const [x, y] of cells) {
-    const n = (a, c) => has.has(a + ',' + c), l = X(x), t = Y(y), up = n(x, y + 1), dn = n(x, y - 1), lf = n(x - 1, y), rt = n(x + 1, y);
-    ctx.fillStyle = '#050608'; ctx.fillRect(l, t, size, size);
-    const x0 = l + (lf ? 0 : g), x1 = l + size - (rt ? 0 : g), y0 = t + (up ? 0 : g), y1 = t + size - (dn ? 0 : g);
-    ctx.fillStyle = color; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-    ctx.fillStyle = shade(color, -0.2); if (lf) ctx.fillRect(l, y0, 1, y1 - y0); if (up) ctx.fillRect(x0, t, x1 - x0, 1);
-  }
-}
+// Flat blocks like Jstris: no gaps, no lines
+function shape(cells, color) { ctx.fillStyle = color; for (const [x, y] of cells) ctx.fillRect(X(x), Y(y), size, size); }
 // Outline around a group of cells, with no lines between them
 function outline(cells, color, width) {
   const has = new Set(cells.map((c) => c.join())); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); const i = width / 2;
@@ -144,7 +134,7 @@ function outline(cells, color, width) {
 function draw(now) {
   const w = size * 10, top = Y(19);
   ctx.clearRect(0, 0, w, size * SEE); ctx.fillStyle = '#000'; ctx.fillRect(0, top, w, size * 20);
-  ctx.strokeStyle = '#ffffff17'; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.strokeStyle = '#101010'; ctx.lineWidth = 1; ctx.beginPath();
   for (let x = 1; x < 10; x++) { ctx.moveTo(X(x) + 0.5, top); ctx.lineTo(X(x) + 0.5, size * SEE); }
   for (let y = 0; y < 20; y++) { ctx.moveTo(0, Y(y) + 0.5); ctx.lineTo(w, Y(y) + 0.5); } ctx.stroke();
   // the stack
@@ -158,21 +148,21 @@ function draw(now) {
   if (h) for (const q of h.rest) { ctx.globalAlpha = 0.55; outline(q.cells, COLOR[q.p], 1.5); ctx.globalAlpha = 1; }
   if (game.cur && !game.done) {
     // landing shadow: see-through fill
-    ctx.globalAlpha = 0.45; ctx.fillStyle = COLOR[game.cur.p];
-    for (const [x, y] of cellsOf({ ...game.cur, y: game.ghostY })) ctx.fillRect(X(x) + 1, Y(y) + 1, size - 2, size - 2);
+    ctx.globalAlpha = 0.5; ctx.fillStyle = COLOR[game.cur.p];
+    for (const [x, y] of cellsOf({ ...game.cur, y: game.ghostY })) ctx.fillRect(X(x), Y(y), size, size);
     ctx.globalAlpha = 1;
   }
   if (h) outline(h.cells, '#fff', Math.max(3, size / 8));
   if (game.cur && !game.done) shape(cellsOf(game.cur), COLOR[game.cur.p]);
   if (now - wrongAt < 450) { ctx.globalAlpha = 1 - (now - wrongAt) / 450; ctx.fillStyle = '#ff2338'; for (const [x, y] of game.wrong) ctx.fillRect(X(x), Y(y), size, size); ctx.globalAlpha = 1; }
-  ctx.strokeStyle = '#6b6f77'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(1, top); ctx.lineTo(1, size * SEE - 1); ctx.lineTo(w - 1, size * SEE - 1); ctx.lineTo(w - 1, top); ctx.stroke();
+  ctx.strokeStyle = '#393939'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(1, top); ctx.lineTo(1, size * SEE - 1); ctx.lineTo(w - 1, size * SEE - 1); ctx.lineTo(w - 1, top); ctx.stroke();
 }
 function mini(cv, list, dim) {
   const c = cv.getContext('2d'), s = 38; c.clearRect(0, 0, cv.width, cv.height); c.globalAlpha = dim ? 0.35 : 1;
   list.forEach((p, i) => {
     const cells = SHAPES[p][0], xs = cells.map((q) => q[0]), ys = cells.map((q) => q[1]), w = Math.max(...xs) - Math.min(...xs) + 1, h = Math.max(...ys) - Math.min(...ys) + 1;
     for (const [x, y] of cells) { c.fillStyle = COLOR[p]; const l = (200 - w * s) / 2 + (x - Math.min(...xs)) * s, t = i * 116 + (116 - h * s) / 2 + (Math.max(...ys) - y) * s;
-      c.fillRect(l, t, s - 1, s - 1); }
+      c.fillRect(l, t, s, s); }
   });
 }
 const clock = (ms) => { const t = ms / 1000, m = Math.floor(t / 60); return (m ? m + ':' + (t % 60).toFixed(2).padStart(5, '0') : t.toFixed(2)); };

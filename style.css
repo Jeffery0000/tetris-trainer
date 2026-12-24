@@ -1,5 +1,5 @@
 * { box-sizing: border-box; margin: 0; }
-:root { --bg: #17181a; --line: #2b2d31; --fill: #26282c; --ink: #e6e7e9; --dim: #979ba3; }
+:root { --bg: #000; --line: #242424; --fill: #232425; --ink: #e6e7e9; --dim: #979ba3; }
 body { background: var(--bg); color: var(--ink); font: 400 15px/1.45 "Segoe UI", system-ui, sans-serif; height: 100vh; display: flex; overflow: hidden; }
 h1 { font-size: 22px; font-weight: 700; line-height: 1.2; }
 h2 { font-size: 13px; font-weight: 600; color: var(--dim); margin-bottom: 6px; }
@@ -10,7 +10,7 @@ button.on, button.main { background: var(--ink); color: #111; }
 nav { width: 168px; flex: none; padding: 22px 12px; border-right: 1px solid var(--line); overflow: auto; display: flex; flex-direction: column; }
 nav h2 { margin: 20px 10px 6px; } nav h2:first-child { margin-top: 0; }
 nav button { width: 100%; text-align: left; background: none; padding: 7px 10px; color: #c3c6cc; }
-nav button:hover { background: #1f2124; } nav button[aria-current=true] { background: var(--fill); color: #fff; font-weight: 600; }
+nav button:hover { background: #161616; } nav button[aria-current=true] { background: var(--fill); color: #fff; font-weight: 600; }
 nav .set { margin-top: auto; }
 main { flex: 1; min-width: 0; display: flex; justify-content: safe center; align-items: flex-start; gap: 20px; padding: 20px; overflow: auto; }
 .side { width: 96px; flex: none; padding-top: 62px; } .side canvas { width: 100%; display: block; }
