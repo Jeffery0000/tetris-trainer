@@ -1,6 +1,7 @@
 // Mech Heart: every bag as data, plus a planner that only looks at the pieces you can see.
 // Placements come from the tutorial by int-asterisk-p (one of the pattern's developers).
 import { H, reach, lock, cellKey, SHAPES } from './engine.js';
+import { ART, parts, flipPiece } from './openers.js';
 
 const LONG = [
   { pl: { J: '00 10 11 12', T: '20 21 31 22', S: '30 40 41 51', L: '60 70 80 81', I: '90 91 92 93', Z: '71 72 82 83', O: '84 94 85 95' } },
@@ -18,7 +19,8 @@ const SHORT = [
   { pl: { S: '81 82 72 73', O: '52 62 53 63', J: '02 03 04 14', Z: '12 13 23 24', I: '83 84 85 86', L: '95 96 97 87', T: '40 31 41 51' }, clr: { T: [0, 1] } },
 ];
 export const OPENERS = { short: { sets: SHORT, then: { u: false, h: 1, r: 12, d: 0, uneven: false } }, long: { sets: LONG, then: { u: false, h: 1, r: 14, d: 0, uneven: false } } };
-export const opening = (op) => ({ op, stage: 0, bag: 0 });
+export const opening = (op) => (ART[op] ? { op, stage: 0, bag: 0, flip: false, from: '' } : { op, stage: 0, bag: 0 });
+export const lengthOf = (op) => (ART[op] || OPENERS[op]).sets.length;
 const parse = (s) => s.split(' ').map((c) => [+c[0], +c.slice(1)]);
 
 const shiftUp = (cells, y) => cells.map(([x, r]) => [x, r + y]);
@@ -56,6 +58,7 @@ const hearts = (four) => {
 // Tower state: { u: T slot already open at the bottom, h: full heart levels, r: cells in columns 9-10, d: drain step }
 // Returns the bag types that work from here, favourite first.
 export function options(s) {
+  if (s.end) return [];
   if (s.op) return ['opener'];
   if (s.d) return ['drain'];
   const solidRight = s.uneven ? (s.r - 4) / 2 : s.r / 2;
@@ -67,7 +70,8 @@ export function options(s) {
   if (s.h < 2 && s.r <= 20) out.push('refill');
   return out.length ? out : ['refill'];
 }
-export function after(s, phase) {
+export function after(s, phase, v) {
+  if (ART[s.op]) return { ...s, stage: s.stage + 1, bag: s.bag + 1, from: v.to, end: s.stage + 1 >= ART[s.op].sets.length };
   const n = { ...s, bag: s.bag + 1, uneven: !s.uneven };
   if (phase === 'opener') return s.stage + 1 < OPENERS[s.op].sets.length ? { ...s, stage: s.stage + 1, bag: s.bag + 1 } : { ...OPENERS[s.op].then, bag: s.bag + 1 };
   if (phase === 'standard') n.r -= 2;
@@ -79,9 +83,13 @@ export function after(s, phase) {
 // All the ways to build a bag. Rows are indexes into the board at the start of the bag.
 const layoutCache = new Map();
 function layouts(s, phase) {
-  const id = [phase, s.op ? s.op + s.stage : '', s.u, s.h, s.d].join(); if (layoutCache.has(id)) return layoutCache.get(id);
+  const id = [phase, s.op ? [s.op, s.stage, s.flip, s.from].join('/') : '', s.u, s.h, s.d].join(); if (layoutCache.has(id)) return layoutCache.get(id);
   const out = [], add = (pl, clr, right) => out.push({ pl, clr, right });
   layoutCache.set(id, out);
+  if (ART[s.op]) {
+    for (const v of parts(s.op, s.stage, s.flip, s.from)) out.push({ pl: v.pl, clr: v.clr.length ? { T: v.clr } : {}, right: [], any: v.any, to: v.to });
+    return out;
+  }
   if (phase === 'opener') {
     const o = OPENERS[s.op].sets[s.stage], clr = o.clr || {}, fixed = {}, free = {};
     for (const [p, c] of Object.entries(o.pl)) (clr[p] ? fixed : free)[p] = parse(c);
@@ -116,8 +124,8 @@ function expand(s, frame) {
   return options(s).flatMap((phase) => layouts(s, phase).map((v) => {
     const all = new Set(Object.values(v.clr).flat().map((y) => frame[y]));
     return {
-      phase, right: v.right, s2: after(s, phase), f2: refill(frame.filter((i) => !all.has(i))),
-      pl: Object.entries(v.pl).map(([p, c]) => ({ p, loose: v.loose, cells: c.map(([x, y]) => [x, frame[y]]), clr: (v.clr[p] || []).map((y) => frame[y]).sort((a, b) => a - b).join() })),
+      phase, drawn: !!ART[s.op], right: v.right, s2: after(s, phase, v), f2: refill(frame.filter((i) => !all.has(i))),
+      pl: (Array.isArray(v.pl) ? v.pl : Object.entries(v.pl)).map(([p, c]) => ({ p, loose: v.loose, cells: c.map(([x, y]) => [x, frame[y]]), clr: v.any ? 'any' : (v.clr[p] || []).map((y) => frame[y]).sort((a, b) => a - b).join() })),
     };
   }));
 }
@@ -126,7 +134,7 @@ const fresh = (s, frame) => expand(s, frame).map((A) => ({ A, B: null }));
 
 export function newRun(s, rows, ids) {
   ids = ids || rows.map((_, i) => i);
-  return { s, rows, ids, nextId: Math.max(...ids) + 1, cands: fresh(s, ids) };
+  return { s, rows, ids, nextId: Math.max(...ids) + 1, cands: ART[s.op] && !s.stage ? [...fresh(s, ids), ...fresh({ ...s, flip: true }, ids)] : fresh(s, ids) };
 }
 
 // Gap-free spots for a piece in columns 9-10, given the two column heights
@@ -162,6 +170,12 @@ const cached = (cache, rows, p) => {
   let v = cache.get(k); if (!v) cache.set(k, (v = reach(rows, p))); return v;
 };
 
+// A piece of the next part must not close the way for what this part still needs
+function open(run, m, need, cache) {
+  const at = need.map((q) => [q, q.cells.map(([x, id]) => [x, run.ids.indexOf(id)])]), rows = lock(run.rows, m.cells).cleared.length ? null : lock(run.rows, m.cells).rows.slice(); if (!rows) return false;
+  for (const [q, cells] of at) if (!q.clr) { if (cells.some(([x, y]) => m.cells.some((c) => c[0] === x && c[1] > y))) return false; for (const [x, y] of cells) rows[y] |= 1 << x; }
+  return at.every(([q, cells]) => !q.clr || cached(cache, rows, q.p).has(cellKey(cells)));
+}
 // Legal pattern moves for piece p in one plan
 function moves(run, c, p, cache) {
   const out = [], uses = (side) => side.pl.some((q) => q.p === p) || side.right.includes(p);
@@ -169,7 +183,7 @@ function moves(run, c, p, cache) {
     const hit = cached(cache, run.rows, p).get(cellKey(cells));
     if (!hit) return null;
     const res = lock(run.rows, cells), got = res.cleared.map((y) => run.ids[y]).sort((a, b) => a - b).join();
-    if (got !== clr || (clr && !hit.spin && !loose)) return null;
+    if (clr !== 'any' && (got !== clr || (clr && !hit.spin && !loose))) return null;
     const m = { p, cells, path: hit.path, spin: hit.spin, end: hit.end, res, c: { ...base, [part]: rest } };
     out.push(m); return m;
   };
@@ -190,9 +204,10 @@ function moves(run, c, p, cache) {
   };
   if (uses(c.A)) from(c.A, 'A', c);
   if (out.length) return out;
+  if (c.A.s2.end) return out;
   if (c.B) from(c.B, 'B', c);
   else for (const B of (c.next ??= expand(c.A.s2, c.A.f2))) if (uses(B)) from(B, 'B', { A: c.A, B });
-  return out;
+  return c.A.drawn ? out.filter((m) => open(run, m, c.A.pl, cache.real || cache)) : out;
 }
 function step(run, m) {
   const gone = new Set(m.res.cleared), ids = run.ids.filter((_, y) => !gone.has(y));
@@ -207,6 +222,7 @@ export function plan(run, hold, queue, canHold = true, { budget = 2500, keep = 1
   const cache = new Map(), goal = queue.length + (hold ? 1 : 0) - 1, dead = new Set();
   let best = { n: 0, score: -1e9, line: [] }, nodes = 0, found = 0, limit = budget;
   const dfs = (r, c, i, held, line, rank) => {
+    if (c.A.s2.end && empty(c.A)) { best = { n: goal + 1, score: 1e9, line: line.slice() }; found = keep; return; }
     if (line.length >= best.n) {
       // what is still missing from this bag decides how safe the next few pieces are
       const miss = c.A.pl.length + c.A.right.length, blocked = line.length >= goal && held !== '' && !moves(r, c, held, cache).length;
@@ -239,7 +255,7 @@ function rolled(c) { return empty(c.A) && c.B ? { A: c.B, B: null } : c; }
 // Apply what the player actually placed. Returns the new run, or null when it is not part of the pattern.
 export function advance(run, p, cells, spin) {
   // the piece is already there, so any way of getting it there counts (including waiting for gravity)
-  const key = cellKey(cells), here = new Map([[key, { spin, path: [] }]]), cache = { get: () => here }, kept = new Map(); let next = null;
+  const key = cellKey(cells), here = new Map([[key, { spin, path: [] }]]), cache = { get: () => here, real: new Map() }, kept = new Map(); let next = null;
   for (const c of run.cands) for (const m of moves(run, c, p, cache)) {
     if (cellKey(m.cells) !== key) continue;
     next = next || step(run, m); kept.set(left(m.c.A) + left(m.c.B), m.c);
@@ -256,20 +272,22 @@ export function boardFor(target, op = 'short') {
   let at = { run: newRun(opening(op), new Array(H).fill(0)), owner: new Array(H).fill(0).map(() => Array(10).fill('')) };
   const finish = (st, rest, goal) => {
     if (!rest.length) return st.run.s.bag === goal ? st : null;
-    for (const p of rest) {
+    for (const [n, p] of rest.entries()) {
       const seen = new Set();
       for (const m of st.run.cands.flatMap((c) => moves(st.run, c, p, new Map()))) {
         const k = cellKey(m.cells); if (seen.has(k)) continue; seen.add(k);
         let owner = st.owner.map((r) => r.slice()); for (const [x, y] of m.cells) owner[y][x] = p + st.run.s.bag;
         owner = owner.filter((_, y) => !m.res.cleared.includes(y)); while (owner.length < H) owner.push(Array(10).fill(''));
-        const done = finish({ run: advance(st.run, p, m.cells, m.spin), owner }, rest.filter((q) => q !== p), goal); if (done) return done;
+        const done = finish({ run: advance(st.run, p, m.cells, m.spin), owner }, rest.filter((_, k) => k !== n), goal); if (done) return done;
       }
     }
     return null;
   };
   for (let n = 0; n < 60; n++) {
-    if (target(at.run.s)) return { run: newRun(at.run.s, at.run.rows), owner: at.owner };
-    const next = finish(at, ['T', 'S', 'I', 'O', 'L', 'J', 'Z'], at.run.s.bag + 1);
+    const s = at.run.s, drawn = ART[s.op], held = (drawn && drawn.hold && drawn.hold[s.stage]) || '';
+    if (target(s)) return { run: newRun(s, at.run.rows), owner: at.owner, hold: s.flip ? flipPiece(held) : held };
+    let next = null;
+    for (const c of drawn ? at.run.cands : [0]) { next = finish(c ? { ...at, run: { ...at.run, cands: [c] } } : at, c ? c.A.pl.map((q) => q.p) : ['T', 'S', 'I', 'O', 'L', 'J', 'Z'], s.bag + 1); if (next) break; }
     if (!next) return null;
     at = next;
   }

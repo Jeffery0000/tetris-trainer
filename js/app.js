@@ -1,11 +1,11 @@
 import { SHAPES, cellsOf } from './engine.js';
 import { Game, NEXT } from './game.js';
-import { MODES, STARTS, describe } from './lessons.js';
+import { MODES, STARTS, STACK_STARTS, describe, help } from './lessons.js';
 
 const $ = (id) => document.getElementById(id);
 const F = 1000 / 60;
 const DEFAULTS = {
-  das: 10, arr: 0.9, dcd: 1, gravity: 'normal', v: 2, guard: true, hints: true, friendly: true, retry: true, best: 0, pb: 0, mode: 'mech', opener: 'short', start: 'begin',
+  das: 10, arr: 0.9, dcd: 1, gravity: 'normal', v: 2, guard: true, hints: true, friendly: true, retry: true, best: 0, pb: 0, bests: {}, at: {}, mode: 'mech', opener: 'short',
   keys: { left: 'ArrowLeft', right: 'ArrowRight', soft: 'ArrowDown', hard: 'Space', cw: 'ArrowUp', cw2: 'KeyX', ccw: 'KeyZ', r180: 'KeyA', hold: 'KeyC', hold2: 'ShiftLeft', undo: 'Backspace', restart: 'KeyR' },
 };
 const KEYNAMES = { left: 'Left', right: 'Right', soft: 'Soft drop', hard: 'Hard drop', cw: 'Turn right', cw2: 'Turn right (2nd)', ccw: 'Turn left', r180: 'Turn 180', hold: 'Hold', hold2: 'Hold (2nd)', undo: 'Undo', restart: 'Restart' };
@@ -55,8 +55,9 @@ function place() {
   if (r === 'wrong') wrongAt = last;
   if (r === 'ok') {
     labelAt = last;
-    if (game.bags > opts.best && !watching && game.coached && game.start === 'begin') { opts.best = game.bags; store(); }
-    if (game.done) { const t = game.time; game.newPb = !opts.pb || t < opts.pb; if (game.newPb) { opts.pb = t; store(); } }
+    if (game.bags > opts.best && !watching && game.lesson.id === 'mech' && game.start === 'begin') { opts.best = game.bags; store(); }
+    if (game.done && !watching) { const id = game.lesson.id; if (id === 'dig' || id === 'four') { const k = id + game.start, v = id === 'dig' ? game.pieces : game.bestCombo, b = opts.bests[k]; game.newPb = !b || (id === 'dig' ? v < b : v > b); if (game.newPb) { opts.bests[k] = v; store(); } } }
+    if (game.done && game.lesson.id === 'sprint') { const t = game.time; game.newPb = !opts.pb || t < opts.pb; if (game.newPb) { opts.pb = t; store(); } }
   }
   panel();
 }
@@ -107,7 +108,7 @@ function watchStep(now) {
 }
 
 // ---------- drawing ----------
-const COLOR = { I: '#0f9bd7', J: '#2f4fc4', L: '#d65a0c', O: '#d99a08', S: '#58a005', T: '#a32c86', Z: '#c81638' };
+const COLOR = { G: '#5b5f66', I: '#0f9bd7', J: '#2f4fc4', L: '#d65a0c', O: '#d99a08', S: '#58a005', T: '#a32c86', Z: '#c81638' };
 const board = $('board'), ctx = board.getContext('2d'), SEE = 23;
 let size = 30, startAt = 0, wrongAt = -1e9, labelAt = -1e9;
 function resize() {
@@ -148,12 +149,12 @@ function draw(now) {
   for (let y = 0; y < 20; y++) { ctx.moveTo(0, Y(y) + 0.5); ctx.lineTo(w, Y(y) + 0.5); } ctx.stroke();
   // the stack
   const groups = new Map();
-  for (let y = 0; y < SEE; y++) for (let x = 0; x < 10; x++) { const o = game.owner[y][x]; if (o) { if (!groups.has(o)) groups.set(o, []); groups.get(o).push([x, y]); } }
+  for (let y = 0; y < SEE; y++) for (let x = 0; x < 10; x++) { const o = game.owner[y][x]; if (o === 'G') shape([[x, y]], COLOR.G); else if (o) { if (!groups.has(o)) groups.set(o, []); groups.get(o).push([x, y]); } }
   if (game.over) ctx.globalAlpha = 0.4;
   for (const [o, cells] of groups) shape(cells, COLOR[o[0]]);
   ctx.globalAlpha = 1;
   // pieces that come later: thin outline only, so they never look like real blocks
-  const h = opts.hints && game.hint;
+  const h = (opts.hints || game.reveal) && game.hint;
   if (h) for (const q of h.rest) { ctx.globalAlpha = 0.55; outline(q.cells, COLOR[q.p], 1.5); ctx.globalAlpha = 1; }
   if (game.cur && !game.done) {
     // landing shadow: see-through fill
@@ -177,7 +178,12 @@ function mini(cv, list, dim) {
 const clock = (ms) => { const t = ms / 1000, m = Math.floor(t / 60); return (m ? m + ':' + (t % 60).toFixed(2).padStart(5, '0') : t.toFixed(2)); };
 function stats() {
   const t = game.started ? (game.done ? game.time : last - startAt) : 0; if (!game.done && !game.over) game.time = t;
-  const list = game.coached ? [['Sets of 7', game.bags], ['Best', opts.best], ['Back-to-back', game.b2b], ['Mistakes', game.mistakes]]
+  const id = game.lesson.id, best = opts.bests[id + game.start] || '-';
+  const list = id === 'six' ? [['Score', game.accuracy], ['T-spins', game.tspins], ['Back-to-back', game.b2b], ['Lines', game.lines]]
+    : id === 'dig' ? [['Score', game.accuracy], ['Rows left', game.garbage], ['Pieces', game.pieces], ['Fewest', best], ['Time', clock(game.time)]]
+    : id === 'four' ? [['Score', game.accuracy], ['Combo', game.combo], ['Best combo', best]]
+    : game.coached && id !== 'mech' ? [['Pieces', game.pieces], ['Back-to-back', game.b2b], ['Mistakes', game.mistakes]]
+    : game.coached ? [['Sets of 7', game.bags], ['Best', opts.best], ['Back-to-back', game.b2b], ['Mistakes', game.mistakes]]
     : [['Time', clock(game.time)], ['Lines', game.lesson.id === 'sprint' ? Math.max(0, 40 - game.lines) + ' left' : game.lines], ['Pieces / sec', game.time ? (game.pieces / game.time * 1000).toFixed(2) : '0.00'], ['Keys / piece', game.pieces ? (game.keys / game.pieces).toFixed(2) : '0.00'], ['Best time', opts.pb ? clock(opts.pb) : 'None']];
   const html = list.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join(''); if (stats.html !== html) $('stats').innerHTML = stats.html = html;
 }
@@ -185,33 +191,41 @@ function panel() {
   mini($('hold'), game.hold ? [game.hold] : [], !game.canHold); mini($('next'), game.q.slice(1, NEXT + 1));
   let msg = ''; const key = (k) => keyName(opts.keys[k]);
   if (game.over) msg = `Topped out. ${key('restart')} to restart`;
-  else if (game.done) msg = `${clock(game.time)}${game.newPb ? ', new best' : ''}`;
+  else if (game.done) msg = (game.coached ? 'Done!' : game.stack ? (game.lesson.id === 'dig' ? `Clear in ${game.pieces} pieces` : `${game.bestCombo} combo`) + (game.newPb ? ', new best' : '') : `${clock(game.time)}${game.newPb ? ', new best' : ''}`) + `. ${key('restart')} to go again`;
   else if (game.off) msg = `Off the pattern. ${key('undo')} to undo`;
+  else if (game.stuck && game.lesson.id !== 'mech') msg = `Not possible with these pieces. ${key('restart')} for new ones`;
   else if (game.stuck) msg = `No good move left. ${key('undo')} to undo, ${key('restart')} to restart`;
   $('toast').textContent = msg;
-  for (const el of [document.querySelector('.now'), $('toggles'), $('watch')]) el.hidden = !game.coached;
-  const h = game.hint; if (!game.coached || !game.run) return;
-  if (h || (game.stuck && game.run.s.op)) { const d = describe(game.run.s, h && h.phase); for (const k of ['tag', 'title', 'text']) $(k).textContent = d[k]; }
+  for (const el of [document.querySelector('.now'), $('toggles'), $('watch')]) el.hidden = !game.coached && !game.stack;
+  for (const k of ['friendly', 'retry']) $('o-' + k).parentElement.hidden = !game.coached;
+  const h = game.hint; if (!game.stack && (!game.coached || !game.run)) return;
+  if (game.stack) {
+    const d = help(h ? h.phase : game.lesson.id === 'four' && game.start === 'combo' ? 'combo' : game.lesson.id); if (h || !$('title').textContent) { $('title').textContent = d[0]; $('text').textContent = d[1]; }
+    $('tag').textContent = game.last ? `Last move: ${game.last}${game.last === 'Mistake' || game.last === 'OK' ? `. ${key('undo')} to see a better one` : ''}` : game.pieces ? 'Last move' : 'Each move gets a score';
+  } else if (h || (game.stuck && game.run.s.op)) { const d = describe(game.run.s, h && h.phase); if (d) for (const k of ['tag', 'title', 'text']) $(k).textContent = d[k]; }
   const chip = (k) => (k.startsWith('far') ? `<kbd>${key(k.slice(3))} to wall</kbd>` : `<kbd>${key(k)}</kbd>`);
-  $('move').innerHTML = h && opts.hints ? `${h.p} piece${h.spin && h.clears ? ', spin it in' : ''}<div class="chips">${h.useHold ? chip('hold') : ''}${h.path.map(chip).join('')}${chip('hard')}</div>` : '';
+  $('move').innerHTML = h && (opts.hints || game.reveal) ? `${h.p} piece${h.spin && h.clears ? ', spin it in' : ''}<div class="chips">${h.useHold ? chip('hold') : ''}${h.path.map(chip).join('')}${chip('hard')}</div>` : '';
 }
 function restart() { stopWatch(); game.reset(); newPiece(); panel(); }
 function open(id) {
   opts.mode = id; store(); stopWatch();
   for (const k of ['tag', 'title', 'text', 'move']) $(k).textContent = '';
   $('name').textContent = MODES.find((m) => m.id === id).name; picks();
-  game = new Game(id, opts.start, opts, ask, epochBase += 1e6);
+  game = new Game(id, opts.at[id] || (STACK_STARTS[id] ? STACK_STARTS[id][0].id : 'begin'), opts, ask, epochBase += 1e6);
   newPiece(); for (const b of $('nav').querySelectorAll('[data-id]')) b.setAttribute('aria-current', b.dataset.id === id);
   panel();
 }
 function picks() {
-  const box = $('picks'); box.innerHTML = ''; if (opts.mode !== 'mech') return;
-  const add = (name, k, list) => {
-    const l = document.createElement('label'), c = document.createElement('select'); if (!list.some((x) => x.id === opts[k])) opts[k] = list[0].id;
-    for (const x of list) c.add(new Option(x.name, x.id, false, x.id === opts[k])); c.onchange = () => { opts[k] = c.value; c.blur(); open('mech'); }; l.append(name, c); box.append(l);
+  const box = $('picks'); box.innerHTML = ''; const id = opts.mode, kind = MODES.find((m) => m.id === id).kind;
+  const add = (name, k, list, o = opts) => {
+    const l = document.createElement('label'), c = document.createElement('select'); if (!list.some((x) => x.id === o[k])) o[k] = list[0].id;
+    for (const x of list) c.add(new Option(x.name, x.id, false, x.id === o[k])); c.onchange = () => { o[k] = c.value; c.blur(); open(id); }; l.append(name, c); box.append(l);
   };
+  if (STACK_STARTS[id]) add(id === 'dig' ? 'Garbage' : 'Start at', id, STACK_STARTS[id], opts.at);
+  if (kind !== 'pattern') return;
+  if (id !== 'mech') { add('Start at', id, STARTS.slice(0, 2).concat(STARTS.find((x) => x.id === 'o3')).map((x, i) => ({ ...x, name: ['The beginning', 'Part 2', 'Part 3'][i] })), opts.at); return; }
   add('Opener', 'opener', [{ id: 'short', name: 'Short (2 parts)' }, { id: 'long', name: 'Long (6 parts)' }]);
-  add('Start at', 'start', STARTS.filter((x) => !x.op || x.op === opts.opener));
+  add('Start at', 'mech', STARTS.filter((x) => !x.op || x.op === opts.opener), opts.at);
 }
 
 // ---------- menus ----------
