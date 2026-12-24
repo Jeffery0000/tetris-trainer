@@ -14,15 +14,10 @@
   <section class="well"><canvas id="board"></canvas><div id="toast" role="status"></div></section>
   <section class="side"><h2>Next</h2><canvas id="next" width="200" height="580"></canvas></section>
   <section id="coach">
-    <h1 id="name"></h1>
-    <div id="picks" class="fields"></div>
-    <div class="now"><p id="tag"></p><p id="title"></p><p id="text"></p><div id="move"></div></div>
-    <div class="row"><button id="watch">Watch</button><button id="undo">Undo</button><button id="restart">Restart</button></div>
-    <div id="toggles">
-      <label><input type="checkbox" id="o-hints">Show where pieces go</label>
-      <label><input type="checkbox" id="o-friendly">Only give me pieces that work</label>
-      <label><input type="checkbox" id="o-retry">Give wrong pieces back</label>
-    </div>
+    <h2>Helper</h2>
+    <canvas id="guide" aria-label="Where the next piece goes"></canvas>
+    <p id="tip" role="status"></p>
+    <div class="row"><button id="watch">Watch</button><button id="hide">Hide</button></div>
   </section>
 </main>
 <dialog id="settings">
