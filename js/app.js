@@ -8,7 +8,7 @@ import { loadSavedAssets, importFiles, clearSkin, clearSfx } from './assets.js';
 const $ = (id) => document.getElementById(id);
 const F = 1000 / 60;
 const DEFAULTS = {
-  das: 10, arr: 0.9, dcd: 1, sdf: 0, cancelDas: false, connected: false, gravity: 'normal', v: 2, guard: true, volume: 0.4, hints: true, pb: 0, bests: {}, sides: {}, mode: 'mech',
+  das: 10, arr: 0.9, dcd: 1, sdf: 0, cancelDas: false, gravity: 'normal', v: 2, guard: true, volume: 0.4, hints: true, pb: 0, bests: {}, sides: {}, mode: 'mech',
   keys: { left: 'ArrowLeft', right: 'ArrowRight', soft: 'ArrowDown', hard: 'Space', cw: 'ArrowUp', cw2: 'KeyX', ccw: 'KeyZ', r180: 'KeyA', hold: 'KeyC', hold2: 'ShiftLeft', undo: 'Backspace', restart: 'KeyR' },
 };
 const KEYNAMES = { left: 'Left', right: 'Right', soft: 'Soft drop', hard: 'Hard drop', cw: 'Turn right', cw2: 'Turn right (2nd)', ccw: 'Turn left', r180: 'Turn 180', hold: 'Hold', hold2: 'Hold (2nd)', undo: 'Undo', restart: 'Restart' };
@@ -209,25 +209,14 @@ function resize() {
 addEventListener('resize', resize);
 const X = (x) => x * size, Y = (y) => (SEE - 1 - y) * size;
 
-// Draw a group of cells (uses loaded TETR.IO skin if present, otherwise sleek flat-matte blocks)
+// Draw a group of cells as separate squares (uses loaded TETR.IO skin if present, otherwise built-in matte blocks)
 function drawGroup(c, cells, p, s, pxOf, pyOf, exposedTop = null) {
-  const has = opts.connected ? new Set(cells.map(([x, y]) => x + ',' + y)) : null;
   const tile = customSkin && (customSkin[p] || (p === 'H' && customSkin.G));
   if (tile) {
+    const sy = tile.connected ? tile.sy + 3 * tile.sh : tile.sy;
     for (const [x, y] of cells) {
       const px = pxOf(x), py = pyOf(y);
-      let sx = tile.sx, sy = tile.sy;
-      if (tile.connected) {
-        if (has) {
-          const n = has.has(x + ',' + (y + 1)), so = has.has(x + ',' + (y - 1)), w = has.has((x - 1) + ',' + y), e = has.has((x + 1) + ',' + y);
-          sx += (w ? (e ? 2 : 3) : (e ? 1 : 0)) * tile.sw;
-          sy += (n ? (so ? 1 : 2) : (so ? 0 : 3)) * tile.sh;
-        } else {
-          // Tile [0, 3] is the standalone individual square TETR.IO mino
-          sy += 3 * tile.sh;
-        }
-      }
-      c.drawImage(tile.img, sx, sy, tile.sw, tile.sh, px, py, s, s);
+      c.drawImage(tile.img, tile.sx, sy, tile.sw, tile.sh, px, py, s, s);
       if (p === 'H' && !customSkin.H) { c.fillStyle = 'rgba(10,12,18,0.55)'; c.fillRect(px, py, s, s); }
       if (exposedTop && exposedTop(x, y)) { c.fillStyle = 'rgba(255,255,255,0.22)'; c.fillRect(px, py, s, Math.max(2, Math.round(s * 0.07))); }
     }
@@ -241,29 +230,19 @@ function drawGroup(c, cells, p, s, pxOf, pyOf, exposedTop = null) {
     g.addColorStop(0, 'rgba(255,255,255,0.08)');
     g.addColorStop(1, 'rgba(0,0,0,0.09)');
     c.fillStyle = g; c.fillRect(px, py, s, s);
-    if (!has || !has.has(x + ',' + (y - 1))) { c.fillStyle = DARK[p]; c.fillRect(px, py + s - lip, s, lip); }
-    if (!has || !has.has(x + ',' + (y + 1))) {
-      c.fillStyle = LIGHT[p]; c.fillRect(px, py, s, topLip);
-      if (exposedTop && exposedTop(x, y)) { c.fillStyle = 'rgba(255,255,255,0.34)'; c.fillRect(px, py, s, Math.max(1, topLip - 1)); }
-    }
-    if (!has || !has.has((x - 1) + ',' + y)) { c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(px, py, 1, s); }
-    if (!has || !has.has((x + 1) + ',' + y)) { c.fillStyle = 'rgba(0,0,0,0.22)'; c.fillRect(px + s - 1, py, 1, s); }
+    c.fillStyle = DARK[p]; c.fillRect(px, py + s - lip, s, lip);
+    c.fillStyle = LIGHT[p]; c.fillRect(px, py, s, topLip);
+    if (exposedTop && exposedTop(x, y)) { c.fillStyle = 'rgba(255,255,255,0.34)'; c.fillRect(px, py, s, Math.max(1, topLip - 1)); }
+    c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(px, py, 1, s);
+    c.fillStyle = 'rgba(0,0,0,0.22)'; c.fillRect(px + s - 1, py, 1, s);
   }
 }
 function drawGhost(cells, p) {
-  const has = opts.connected ? new Set(cells.map(([x, y]) => x + ',' + y)) : null;
   ctx.fillStyle = COLOR[p]; ctx.globalAlpha = 0.16;
   for (const [x, y] of cells) ctx.fillRect(X(x), Y(y), size, size);
   ctx.globalAlpha = 0.72; ctx.strokeStyle = LIGHT[p]; ctx.lineWidth = Math.max(1.5, Math.round(size * 0.06));
-  ctx.beginPath();
-  for (const [x, y] of cells) {
-    const px = X(x), py = Y(y);
-    if (!has || !has.has(x + ',' + (y + 1))) { ctx.moveTo(px, py + 1); ctx.lineTo(px + size, py + 1); }
-    if (!has || !has.has(x + ',' + (y - 1))) { ctx.moveTo(px, py + size - 1); ctx.lineTo(px + size, py + size - 1); }
-    if (!has || !has.has((x - 1) + ',' + y)) { ctx.moveTo(px + 1, py); ctx.lineTo(px + 1, py + size); }
-    if (!has || !has.has((x + 1) + ',' + y)) { ctx.moveTo(px + size - 1, py); ctx.lineTo(px + size - 1, py + size); }
-  }
-  ctx.stroke(); ctx.globalAlpha = 1;
+  for (const [x, y] of cells) ctx.strokeRect(X(x) + 1, Y(y) + 1, size - 2, size - 2);
+  ctx.globalAlpha = 1;
 }
 function drawGarbageBar(now) {
   const show = game.lesson.id === 'versus';
@@ -568,11 +547,7 @@ function renderAssets(status = '') {
   picker.onchange = () => handleFiles(picker.files);
   const loadBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Load files' });
   loadBtn.onclick = () => picker.click();
-  const conn = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!opts.connected });
-  conn.onchange = () => { opts.connected = conn.checked; store(); panel(); };
-  const connLbl = document.createElement('label'); connLbl.style.cssText = 'display:flex;align-items:center;gap:5px;font-size:13px;color:var(--dim);margin:0';
-  connLbl.append(conn, 'Connected');
-  btns.append(connLbl, picker, loadBtn);
+  btns.append(picker, loadBtn);
   if (customSkin) {
     const cs = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Clear skin' });
     cs.onclick = async () => { await clearSkin(); customSkin = null; skinLabel = ''; panel(); renderAssets(); };
