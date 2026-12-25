@@ -555,7 +555,7 @@ function renderAssets(status = '') {
   const info = document.createElement('div'); info.className = 'info';
   info.textContent = status || `Skin: ${skinLabel || 'Built-in'}  |  Sounds: ${sfxLabel || 'Built-in'}`;
   const btns = document.createElement('div'); btns.className = 'btns';
-  const picker = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true, accept: '.png,.webp,.jpg,.jpeg,.svg,.ogg,.opus,.mp3,.wav,.m4a,.json,.rsd,.tpse' });
+  const picker = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true, accept: '.zip,.tpse,.png,.webp,.jpg,.jpeg,.svg,.ogg,.opus,.mp3,.wav,.m4a,.json,.rsd' });
   picker.onchange = () => handleFiles(picker.files);
   const loadBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Load files' });
   loadBtn.onclick = () => picker.click();
@@ -572,7 +572,7 @@ function renderAssets(status = '') {
   }
   bar.append(info, btns); box.append(bar);
   const links = document.createElement('div'); links.className = 'links';
-  links.innerHTML = 'Drag and drop .tpse, .png, or sound files anywhere on the page. Packs: <a href="https://you.have.fail/tetrioplus/" target="_blank" rel="noopener">you.have.fail</a> or <a href="https://tetrio.team2xh.net/?t=skins" target="_blank" rel="noopener">team2xh skins</a>';
+  links.innerHTML = 'Drag and drop .zip, .tpse, .png, .svg, or sound files anywhere on the page. <a href="https://tetrio.team2xh.net/?t=skins" target="_blank" rel="noopener">Skins</a> | <a href="https://you.have.fail/tetrioplus/data/content/sfx/" target="_blank" rel="noopener">Sound packs (.zip)</a>';
   box.append(links);
 }
 let dragDepth = 0;

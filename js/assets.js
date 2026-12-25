@@ -1,5 +1,5 @@
-// Local-only asset storage (IndexedDB) for user-loaded TETR.IO skins (.png / .tpse)
-// and sound packs (.ogg / .mp3 / .wav / .json / .tpse). Files stay in the user's browser only.
+// Local-only asset storage (IndexedDB) for user-loaded TETR.IO skins (.png / .svg / .tpse)
+// and sound packs (.zip / .tpse / .ogg / .mp3 / .wav / .json). Files stay in the user's browser only.
 
 const DB = 'tetrisTrainerAssets', STORE = 'files';
 
@@ -180,12 +180,64 @@ export async function saveSkinFromUrl(url, name) {
   return { skin, name };
 }
 
+// Minimal zero-dependency ZIP reader (stored + deflate-raw via DecompressionStream)
+export async function unzip(ab) {
+  const bytes = new Uint8Array(ab), dv = new DataView(ab), dec = new TextDecoder();
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) return [];
+  const count = dv.getUint16(eocd + 10, true);
+  let pos = dv.getUint32(eocd + 16, true);
+  const out = [];
+  for (let i = 0; i < count && pos + 46 <= bytes.length; i++) {
+    if (dv.getUint32(pos, true) !== 0x02014b50) break;
+    const method = dv.getUint16(pos + 10, true);
+    const compSize = dv.getUint32(pos + 20, true);
+    const nameLen = dv.getUint16(pos + 28, true);
+    const extraLen = dv.getUint16(pos + 30, true);
+    const commentLen = dv.getUint16(pos + 32, true);
+    const localOff = dv.getUint32(pos + 42, true);
+    const fullName = dec.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+    pos += 46 + nameLen + extraLen + commentLen;
+    if (fullName.endsWith('/') || fullName.startsWith('__MACOSX/')) continue;
+    if (localOff + 30 > bytes.length || dv.getUint32(localOff, true) !== 0x04034b50) continue;
+    const dataOff = localOff + 30 + dv.getUint16(localOff + 26, true) + dv.getUint16(localOff + 28, true);
+    const slice = bytes.subarray(dataOff, dataOff + compSize);
+    let raw = null;
+    if (method === 0) raw = slice.slice().buffer;
+    else if (method === 8 && typeof DecompressionStream !== 'undefined') {
+      const ds = new DecompressionStream('deflate-raw');
+      const w = ds.writable.getWriter(); w.write(slice); w.close();
+      raw = await new Response(ds.readable).arrayBuffer();
+    }
+    if (!raw) continue;
+    const name = fullName.split('/').pop();
+    out.push({ name, arrayBuffer: async () => raw, text: async () => dec.decode(raw) });
+  }
+  return out;
+}
+
+function bufferToDataUrl(ab, ext) {
+  const mime = { png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml' }[ext] || 'application/octet-stream';
+  const bytes = new Uint8Array(ab); let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${mime};base64,${btoa(bin)}`;
+}
+
 export async function importFiles(fileList) {
-  const files = [...fileList];
+  const expanded = [];
+  for (const f of [...fileList]) {
+    if (f.name.toLowerCase().endsWith('.zip')) {
+      const entries = await unzip(await f.arrayBuffer());
+      expanded.push(...entries);
+    } else expanded.push(f);
+  }
   let skinResult = null, sfxResult = null;
   const audioFiles = [], jsonFiles = [];
 
-  for (const f of files) {
+  for (const f of expanded) {
     const ext = f.name.toLowerCase().split('.').pop();
     if (ext === 'tpse') {
       const data = JSON.parse(await f.text());
@@ -200,7 +252,7 @@ export async function importFiles(fileList) {
         sfxResult = rec;
       }
     } else if (['png', 'webp', 'jpg', 'jpeg', 'svg'].includes(ext)) {
-      const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+      const url = bufferToDataUrl(await f.arrayBuffer(), ext);
       skinResult = await saveSkinFromUrl(url, f.name);
     } else if (['json', 'rsd'].includes(ext)) {
       jsonFiles.push(f);

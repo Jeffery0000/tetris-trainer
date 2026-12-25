@@ -4,7 +4,8 @@ import { H, rng } from '../js/engine.js';
 import { Game } from '../js/game.js';
 import { BLITZ_MS, attackFor, vsScore, apmScore, blitzLevel, blitzGravity, blitzScore, isFinesseFault, cancelGarbage, popReadyGarbage, pushGarbage } from '../js/tetrio.js';
 import { wall, comboing, advise } from '../js/coach.js';
-import { sliceSkin, normalizeSoundName, parseAtlas } from '../js/assets.js';
+import { sliceSkin, normalizeSoundName, parseAtlas, unzip } from '../js/assets.js';
+import { deflateRawSync } from 'node:zlib';
 
 // 1. TETR.IO Season 2 base attack, multiplier combo, B2B chaining, Surge, and All Clear
 assert.equal(attackFor({ lines: 1, spin: '', b2b: 0, combo: 0 }).attack, 0);
@@ -137,5 +138,21 @@ assert.equal(normalizeSoundName('btb_break.ogg'), 'b2bBreak');
 const atlas = parseAtlas({ sprites: { harddrop: [1200, 350], combo_3: [5000, 400] } });
 assert.deepEqual(atlas.drop, [1.2, 0.35]);
 assert.deepEqual(atlas.combo_3, [5, 0.4]);
+
+// 9. Built-in ZIP reader (deflate-raw entry)
+const payload = Buffer.from('hello tetrio soundpack');
+const comp = deflateRawSync(payload), name = Buffer.from('sfx/harddrop.ogg');
+const lfh = Buffer.alloc(30 + name.length);
+lfh.writeUInt32LE(0x04034b50, 0); lfh.writeUInt16LE(8, 8); lfh.writeUInt32LE(comp.length, 18); lfh.writeUInt32LE(payload.length, 22); lfh.writeUInt16LE(name.length, 26); name.copy(lfh, 30);
+const cd = Buffer.alloc(46 + name.length);
+cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(8, 10); cd.writeUInt32LE(comp.length, 20); cd.writeUInt32LE(payload.length, 24); cd.writeUInt16LE(name.length, 28); cd.writeUInt32LE(0, 42); name.copy(cd, 46);
+const cdOff = lfh.length + comp.length;
+const eocd = Buffer.alloc(22);
+eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(1, 8); eocd.writeUInt16LE(1, 10); eocd.writeUInt32LE(cd.length, 12); eocd.writeUInt32LE(cdOff, 16);
+const zipBuf = Buffer.concat([lfh, comp, cd, eocd]);
+const entries = await unzip(zipBuf.buffer.slice(zipBuf.byteOffset, zipBuf.byteOffset + zipBuf.byteLength));
+assert.equal(entries.length, 1);
+assert.equal(entries[0].name, 'harddrop.ogg');
+assert.equal(await entries[0].text(), 'hello tetrio soundpack');
 
 console.log('tetrio ok');
