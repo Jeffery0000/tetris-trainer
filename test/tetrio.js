@@ -1,0 +1,104 @@
+// Tests TETR.IO Season 2 attack, Surge, Blitz levels/scoring, finesse, and Versus garbage: node test/tetrio.js
+import assert from 'node:assert/strict';
+import { H, rng } from '../js/engine.js';
+import { Game } from '../js/game.js';
+import { BLITZ_MS, attackFor, vsScore, apmScore, blitzLevel, blitzGravity, blitzScore, isFinesseFault, cancelGarbage, popReadyGarbage, pushGarbage } from '../js/tetrio.js';
+
+// 1. TETR.IO Season 2 base attack, multiplier combo, B2B chaining, Surge, and All Clear
+assert.equal(attackFor({ lines: 1, spin: '', b2b: 0, combo: 0 }).attack, 0);
+assert.equal(attackFor({ lines: 2, spin: '', b2b: 0, combo: 0 }).attack, 1);
+assert.equal(attackFor({ lines: 3, spin: '', b2b: 0, combo: 0 }).attack, 2);
+assert.equal(attackFor({ lines: 4, spin: '', b2b: 0, combo: 0 }).attack, 4);
+assert.equal(attackFor({ lines: 1, spin: 'full', b2b: 0, combo: 0 }).attack, 2);
+assert.equal(attackFor({ lines: 2, spin: 'full', b2b: 0, combo: 0 }).attack, 4);
+assert.equal(attackFor({ lines: 3, spin: 'full', b2b: 0, combo: 0 }).attack, 6);
+
+// Multiplier combo on singles (logarithmic) vs heavy clears (1 + 0.25 * combo)
+assert.equal(attackFor({ lines: 1, spin: '', b2b: 0, combo: 1 }).attack, 0);
+assert.equal(attackFor({ lines: 1, spin: '', b2b: 0, combo: 2 }).attack, 1);
+assert.equal(attackFor({ lines: 1, spin: '', b2b: 0, combo: 6 }).attack, 2);
+assert.equal(attackFor({ lines: 2, spin: 'full', b2b: 1, combo: 4 }).attack, 10); // (4 + 1) * 2.0
+
+// B2B x4 Surge charge and Surge release on break
+let b2b = 0;
+for (let i = 0; i < 5; i++) {
+  const r = attackFor({ lines: 4, spin: '', b2b, combo: 0 });
+  b2b = r.b2b;
+  if (i < 4) assert.equal(r.surged, false);
+  else { assert.equal(r.chain, 4); assert.equal(r.surged, true); }
+}
+// All-Mini+ keeps Surge charging
+const mini = attackFor({ lines: 1, spin: 'mini', b2b, combo: 0 });
+assert.equal(mini.attack, 1);
+assert.equal(mini.chain, 5);
+assert.equal(mini.surged, true);
+b2b = mini.b2b;
+// Breaking B2B x5 with a plain single unleashes Surge +5
+const rel = attackFor({ lines: 1, spin: '', b2b, combo: 0 });
+assert.equal(rel.surge, 5);
+assert.equal(rel.attack, 5);
+assert.equal(rel.broke, true);
+assert.equal(rel.b2b, 0);
+
+// All Clear (+5 bonus and keeps B2B)
+const pc = attackFor({ lines: 4, spin: '', b2b: 1, combo: 0, empty: true });
+assert.equal(pc.attack, 10);
+assert.equal(pc.b2b, 2);
+
+// 2. Blitz level curve (including L11 -> L12 needing 24 lines) and scoring
+assert.equal(blitzLevel(0), 1);
+assert.equal(blitzLevel(3), 2);
+assert.equal(blitzLevel(8), 3);
+assert.equal(blitzLevel(15), 4);
+assert.equal(blitzLevel(120), 11);
+assert.equal(blitzLevel(143), 11);
+assert.equal(blitzLevel(144), 12);
+assert.ok(blitzGravity(10) < blitzGravity(5) && blitzGravity(5) < blitzGravity(1));
+assert.equal(blitzScore({ lines: 4, spin: '', b2b: 1, combo: 0, level: 2 }), 2400);
+assert.equal(blitzScore({ lines: 2, spin: 'full', b2b: 0, combo: 0, level: 1, empty: true }), 4700);
+
+// 3. APM & VS score
+assert.equal(Math.round(apmScore(30, 60000)), 30);
+assert.equal(Math.round(vsScore(30, 10, 60000)), 67);
+
+// 4. Finesse fault detection
+const empty = Array(H).fill(0);
+assert.equal(isFinesseFault(empty, 'I', [[0, 0], [1, 0], [2, 0], [3, 0]], 1), false); // farleft = 1 move
+assert.equal(isFinesseFault(empty, 'I', [[0, 0], [1, 0], [2, 0], [3, 0]], 4), true); // 4 taps = fault
+
+// 5. Garbage queue cancelling, capping, and rising
+const q = [{ lines: 4, at: 1000, col: 3 }, { lines: 6, at: 1500, col: 7 }];
+const c = cancelGarbage(q, 5);
+assert.equal(c.cancelled, 5);
+assert.equal(c.sent, 0);
+assert.equal(q.length, 1);
+assert.equal(q[0].lines, 5);
+
+const q2 = [{ lines: 6, at: 1000, col: 2 }, { lines: 5, at: 1200, col: 8 }, { lines: 4, at: 5000, col: 1 }];
+const masks = popReadyGarbage(q2, 2000, rng(42));
+assert.equal(masks.length, 8); // capped at 8 rows per placement
+assert.equal(q2.length, 2); // 3 left from second + 4 warning from third
+const pushed = pushGarbage(Array(H).fill(0), Array.from({ length: H }, () => Array(10).fill('')), masks);
+assert.equal(pushed.topped, false);
+assert.equal(pushed.rows[7] > 0, true);
+assert.equal(pushed.rows[8], 0);
+
+// 6. End-to-end Blitz and Versus Game instances
+const blitz = new Game('blitz', '', { friendly: true, retry: true, opener: 'short' }, () => {});
+blitz.started = true;
+assert.equal(blitz.hard(100), 'ok');
+assert.equal(blitz.undo(), false); // undo disabled in Blitz
+blitz.time = BLITZ_MS;
+const doneEv = blitz.tick(BLITZ_MS);
+assert.equal(doneEv.blitzDone, true);
+assert.equal(blitz.done, true);
+
+const versus = new Game('versus', '', { friendly: true, retry: true, opener: 'short' }, () => {});
+versus.started = true;
+versus.incoming.push({ lines: 3, at: 500, col: 4 });
+assert.equal(versus.hard(1000, rng(7)), 'ok');
+assert.equal(versus.fx.rose, 3);
+assert.equal(versus.rows[0] > 0, true);
+assert.equal(versus.undo(), false); // undo disabled in Versus
+
+console.log('tetrio ok');

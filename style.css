@@ -24,9 +24,9 @@ main { flex: 1; min-width: 0; display: flex; justify-content: safe center; align
 .left { height: calc(var(--cell) * 20); }
 #shout { flex: 1; min-height: 0; padding: 16px 12px 0 0; text-align: right; font-family: var(--wide); line-height: 1.05; overflow: hidden; }
 #shout.go { animation: shout 1.5s forwards; }
-#shout b { display: block; font-size: 25px; font-weight: 700; } #shout span { display: block; font-size: 17px; font-weight: 600; margin-bottom: 3px; } #shout i { display: block; font-style: normal; font-size: 16px; font-weight: 600; color: #ffd257; margin-top: 7px; }
+#shout b { display: block; font-size: 25px; font-weight: 700; } #shout span { display: block; font-size: 17px; font-weight: 600; margin-bottom: 3px; } #shout i { display: block; font-style: normal; font-size: 16px; font-weight: 600; color: #ffd257; margin-top: 7px; } #shout i.surge { color: #ff9350; } #shout em { display: block; font-style: normal; font-size: 15px; font-weight: 700; color: #7ddc3a; margin-top: 5px; }
 @keyframes shout { 0% { opacity: 0; transform: translateX(14px); } 7% { opacity: 1; transform: none; } 72% { opacity: 1; } 100% { opacity: 0; } }
-dl { padding: 0 12px 2px 0; text-align: right; font-family: var(--wide); } dt { color: var(--dim); font-size: 14px; line-height: 1.2; } dd { margin: 0 0 11px; font-size: 25px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; } dl :last-child { margin-bottom: 0; }
+dl { padding: 0 12px 2px 0; text-align: right; font-family: var(--wide); } dt { color: var(--dim); font-size: 14px; line-height: 1.2; } dd { margin: 0 0 8px; font-size: 23px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; } dl :last-child { margin-bottom: 0; }
 .well { position: relative; flex: none; } #board { display: block; }
 #toast { position: absolute; left: 2px; right: 2px; top: 42%; text-align: center; font: 600 17px/1.35 var(--wide); padding: 16px 12px; background: var(--ink); color: #10131b; } #toast:empty { display: none; }
 

@@ -12,6 +12,8 @@ export const MODES = [
   { id: 'find', color: 'I', icon: '.##.. #..#. #..#. .##.. ....#', kind: 'find', group: 'Play', name: 'Opener finder' },
   { id: 'free', color: 'O', icon: '..... .##.. .##.. ..... .....', group: 'Play', name: 'Free play' },
   { id: 'sprint', color: 'L', icon: '#.... ##... ###.. ####. #####', group: 'Play', name: '40 lines' },
+  { id: 'blitz', color: 'Z', icon: '..##. .##.. ####. ..##. .##..', group: 'Play', name: 'Blitz' },
+  { id: 'versus', color: 'T', icon: '#...# .#.#. ..#.. .#.#. #...#', group: 'Play', name: 'Versus' },
 ];
 // Modes with a left and a right version. Openers can also take whichever side fits the pieces
 export const SIDES = { ms2: 3, sdpc: 3, stick: 3, ndt: 3, six: 2, four: 2 };

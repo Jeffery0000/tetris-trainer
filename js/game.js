@@ -3,6 +3,7 @@ import { advance, boardFor, slim, newRun, opening } from './mech.js';
 import { ART } from './openers.js';
 import { garbage, wall, grade } from './coach.js';
 import { MODES, STARTS, SIDES, FIND } from './lessons.js';
+import { BLITZ_MS, KO_LINES, attackFor, blitzLevel, blitzScore, isFinesseFault, cancelGarbage, popReadyGarbage, pushGarbage, nextWave } from './tetrio.js';
 
 export const NEXT = 5;
 const starts = new Map(), POINTS = { Best: 100, Good: 80, OK: 50, Mistake: 0 };
@@ -30,7 +31,8 @@ export class Game {
       this.owner = this.rows.map((r) => Array.from({ length: 10 }, (_, x) => ((r >> x) & 1 ? 'G' : '')));
     }
     Object.assign(this, { q: [], all: [], hold: this.startHold, canHold: true, undoStack: [], hint: null, stuck: false, off: false, rerolls: 0, over: false, done: false, asked: false,
-      pieces: 0, lines: 0, keys: 0, mistakes: 0, bags: 0, garbage: this.lesson.id === 'dig' ? +this.start || 10 : 0, combo: 0, bestCombo: 0, tspins: 0, grades: [], last: '', turn: { epoch: this.epoch, values: null }, waiting: new Map(), reveal: false, b2b: 0, label: '', time: 0, started: false });
+      pieces: 0, lines: 0, keys: 0, mistakes: 0, bags: 0, garbage: this.lesson.id === 'dig' ? +this.start || 10 : 0, combo: 0, bestCombo: 0, tspins: 0, grades: [], last: '', turn: { epoch: this.epoch, values: null }, waiting: new Map(), reveal: false, b2b: 0, label: '', time: 0, started: false,
+      attack: 0, sent: 0, cancelled: 0, garbageCleared: 0, scoreVal: 0, level: 1, kos: 0, koMeter: 0, incoming: [], nextWaveAt: 0, faults: 0, pieceMoves: 0, softDist: 0, danger: false });
     this.draw = bagger(Math.floor(Math.random() * 2147483000) + 1);
     if (this.friendly) this.ask('bag'); else { this.fill(); this.next(); this.ask('hint'); }
   }
@@ -94,21 +96,37 @@ export class Game {
   }
   next() {
     if (!this.q.length) { this.cur = null; return; }
-    this.cur = spawn(this.q[0]); this.lowest = this.cur.y;
+    this.cur = spawn(this.q[0]); this.lowest = this.cur.y; this.pieceMoves = 0; this.softDist = 0;
     if (!fits(this.rows, this.cur.p, this.cur.x, this.cur.y, 0)) this.over = true;
   }
   get live() { return this.cur && !this.over && !this.done; }
   move(dx) { const n = this.live && shift(this.rows, this.cur, dx); if (n) this.cur = n; return !!n; }
   rotate(d) { const n = this.live && rotate(this.rows, this.cur, d); if (n) this.cur = n; return !!n; }
-  soft() { if (this.live) this.cur = drop(this.rows, this.cur); }
+  soft() { if (!this.live) return; const y = this.cur.y; this.cur = drop(this.rows, this.cur); this.softDist += y - this.cur.y; }
+  softStep() { if (this.fall()) { this.softDist++; return true; } return false; }
   fall() { if (this.live && fits(this.rows, this.cur.p, this.cur.x, this.cur.y - 1, this.cur.r)) { this.cur = { ...this.cur, y: this.cur.y - 1, spin: '' }; return true; } return false; }
   get ghostY() { return landing(this.rows, this.cur); }
+  // Advance timed modes (Blitz clock and Versus incoming garbage)
+  tick(now, random = Math.random) {
+    if (!this.live || !this.started) return null;
+    if (this.lesson.id === 'blitz' && this.time >= BLITZ_MS) { this.time = BLITZ_MS; this.done = true; return { blitzDone: true }; }
+    if (this.lesson.id === 'versus') {
+      if (!this.nextWaveAt) { const w = nextWave(this.kos, random); this.nextWaveAt = now + Math.max(3000, w.waitMs); return null; }
+      if (now >= this.nextWaveAt) {
+        const w = nextWave(this.kos, random);
+        this.incoming.push({ lines: w.lines, at: now + 900, col: w.col });
+        this.nextWaveAt = now + nextWave(this.kos, random).waitMs;
+        return { warned: w.lines };
+      }
+    }
+    return null;
+  }
   save() {
-    const { rows, owner, runs, q, hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last } = this;
-    this.undoStack.push({ rows, owner, runs, q: q.slice(), hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last, grades: this.grades.slice(), all: this.friendly ? this.all.slice() : this.all, count: this.all.length }); if (this.undoStack.length > 200) this.undoStack.shift();
+    const { rows, owner, runs, q, hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last, attack, sent, cancelled, garbageCleared, scoreVal, level, kos, koMeter, faults, danger } = this;
+    this.undoStack.push({ rows, owner, runs, q: q.slice(), hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last, attack, sent, cancelled, garbageCleared, scoreVal, level, kos, koMeter, faults, danger, grades: this.grades.slice(), all: this.friendly ? this.all.slice() : this.all, count: this.all.length }); if (this.undoStack.length > 200) this.undoStack.shift();
   }
   undo() {
-    const u = this.lesson.id !== 'sprint' && this.undoStack.pop(); if (!u) return false;
+    const u = !['sprint', 'blitz', 'versus'].includes(this.lesson.id) && this.undoStack.pop(); if (!u) return false;
     const later = this.friendly ? [] : this.all.slice(u.count);
     Object.assign(this, u, { over: false, done: false, label: '', reveal: true, turn: null }); this.q = [...u.q, ...later]; this.waiting.clear(); this.deal = this.epoch + 1; this.asked = false; this.next(); this.sync(); return true;
   }
@@ -118,8 +136,9 @@ export class Game {
     this.hold = c; this.canHold = false; this.next(); this.sync(); return true;
   }
   // Returns 'ok', 'wrong' (put back on top) or null
-  hard() {
+  hard(now = 0, random = Math.random) {
     if (!this.live) return null;
+    const hardDist = this.cur.y - this.ghostY;
     const a = drop(this.rows, this.cur), cells = cellsOf(a), p = a.p, res = lock(this.rows, cells);
     let run = this.run;
     if (this.coached && !this.off) {
@@ -130,23 +149,52 @@ export class Game {
       }
     }
     this.save(); this.reveal = false;
+    if (this.pieceMoves > 0 && isFinesseFault(this.rows, p, cells, this.pieceMoves)) this.faults++;
     if (this.stack && this.turn) { const key = p + cellKey(cells); this.last = ''; if (!this.turn.values) this.waiting.set(this.turn.epoch, { key, n: this.pieces }); }
     const values = this.turn && this.turn.values; this.turn = null;
     if (this.coached && !this.off && !run) this.off = true;
     if (run && run.finished) this.bags++;
     this.run = run;
     if (this.finder) { this.runs = Object.fromEntries(Object.entries(this.runs).map(([op, r]) => [op, r && !finished(r) ? advance(r, p, cells, a.spin) : r])); }
+    const gCleared = res.cleared.filter((y) => this.owner[y].includes('G')).length;
     this.owner = this.owner.map((r) => r.slice()); for (const [x, y] of cells) this.owner[y][x] = p + '#' + this.pieces;
     this.owner = this.owner.filter((_, y) => !res.cleared.includes(y)); while (this.owner.length < H) this.owner.push(Array(10).fill(''));
-    this.fx = { cells, cleared: res.cleared, spin: a.spin, p, empty: res.cleared.length > 0 && res.rows.every((r) => !r) };
-    this.rows = res.rows; this.pieces++; const n = res.cleared.length; this.lines += n;
-    this.garbage -= res.cleared.filter((y) => y < this.garbage).length; this.combo = n ? this.combo + 1 : 0; this.bestCombo = Math.max(this.bestCombo, this.combo);
+    const n = res.cleared.length, empty = n > 0 && res.rows.every((r) => !r);
+    const prevB2b = this.b2b, prevCombo = this.combo;
+    const atk = attackFor({ lines: n, spin: a.spin, b2b: prevB2b, combo: prevCombo, empty });
+    this.rows = res.rows; this.pieces++; this.lines += n;
+    this.garbage -= res.cleared.filter((y) => y < this.garbage).length; this.garbageCleared += gCleared;
+    this.combo = n ? this.combo + 1 : 0; this.bestCombo = Math.max(this.bestCombo, this.combo);
     if (this.stack && values) this.score(values, p + cellKey(cells), this.pieces - 1);
     if (n) {
       if (p === 'T' && a.spin === 'full') this.tspins++;
-      const big = a.spin || n === 4; this.b2b = big ? this.b2b + 1 : 0;
-      this.label = (a.spin ? (a.spin === 'mini' && p === 'T' ? 'Mini ' : '') + p + '-spin ' : '') + ['', 'single', 'double', 'triple', 'quad'][n];
+      this.b2b = atk.b2b;
+      this.label = (a.spin ? (a.spin === 'mini' ? 'Mini ' : '') + p + '-spin ' : '') + ['', 'single', 'double', 'triple', 'quad'][n];
     }
+    this.scoreVal += blitzScore({ lines: n, spin: a.spin, b2b: prevB2b, combo: prevCombo, empty, level: this.level, hardDist, softDist: this.softDist });
+    const prevLevel = this.level;
+    if (this.lesson.id === 'blitz') this.level = blitzLevel(this.lines);
+    const leveledUp = this.level > prevLevel;
+    let cancelled = 0, sent = atk.attack, ko = false, rose = 0;
+    if (this.lesson.id === 'versus') {
+      if (atk.attack > 0) {
+        const c = cancelGarbage(this.incoming, atk.attack);
+        cancelled = c.cancelled; sent = c.sent; this.cancelled += cancelled;
+        this.koMeter += sent;
+        while (this.koMeter >= KO_LINES) { this.koMeter -= KO_LINES; this.kos++; ko = true; }
+        if (ko && this.incoming.length) this.incoming.pop();
+      } else if (n === 0) {
+        const masks = popReadyGarbage(this.incoming, now, random);
+        if (masks.length) {
+          const pushed = pushGarbage(this.rows, this.owner, masks);
+          this.rows = pushed.rows; this.owner = pushed.owner; rose = masks.length;
+          if (pushed.topped) this.over = true;
+        }
+      }
+    }
+    this.attack += atk.attack; this.sent += sent;
+    this.danger = this.rows.slice(16).some((r) => r !== 0);
+    this.fx = { cells, cleared: res.cleared, spin: a.spin, p, empty, attack: atk.attack, sent, cancelled, surge: atk.surge, broke: atk.broke, surged: atk.surged, chain: atk.chain, ko, rose, leveledUp };
     this.q.shift(); this.canHold = true;
     const id = this.lesson.id;
     if ((id === 'sprint' && this.lines >= 40) || (id === 'dig' && !this.garbage) || (id === 'four' && !n && (this.start === 'combo' || this.undoStack[this.undoStack.length - 1].combo)) || (this.run && this.run.s.end)) this.done = true;
