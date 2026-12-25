@@ -237,7 +237,9 @@ export async function importFiles(fileList) {
   const expanded = [];
   for (const f of [...fileList]) {
     if (f.name.toLowerCase().endsWith('.zip')) {
+      const source = f.name.replace(/\.zip$/i, '');
       const entries = await unzip(await f.arrayBuffer());
+      for (const e of entries) e.source = source;
       expanded.push(...entries);
     } else expanded.push(f);
   }
@@ -273,14 +275,14 @@ export async function importFiles(fileList) {
       || imgFiles.find(({ f }) => !/ghost/i.test(f.name))
       || imgFiles[0];
     const url = bufferToDataUrl(await pick.f.arrayBuffer(), pick.ext);
-    skinResult = await saveSkinFromUrl(url, pick.f.name);
+    skinResult = await saveSkinFromUrl(url, pick.f.source || pick.f.name);
   }
 
   // Sprite audio + atlas JSON pair (e.g. tetrio.ogg + tetrio.json)
   if (jsonFiles.length && audioFiles.length === 1) {
     const atlas = parseAtlas(JSON.parse(await jsonFiles[0].text()));
     if (atlas) {
-      const rec = { kind: 'sprite', name: audioFiles[0].name, buffer: await audioFiles[0].arrayBuffer(), atlas, count: Object.keys(atlas).length };
+      const rec = { kind: 'sprite', name: audioFiles[0].source || audioFiles[0].name, buffer: await audioFiles[0].arrayBuffer(), atlas, count: Object.keys(atlas).length };
       await dbSet('sfx', rec);
       sfxResult = rec;
     }
@@ -288,16 +290,17 @@ export async function importFiles(fileList) {
     // Individual sound files (e.g. move.ogg, rotate.ogg, harddrop.ogg, combo_1.ogg ...)
     const existing = await dbGet('sfx');
     const map = existing && existing.kind === 'map' ? { ...existing.map } : {};
-    let matched = 0;
+    let matched = 0, source = '';
     for (const f of audioFiles) {
       const key = normalizeSoundName(f.name);
       if (!key) continue;
       map[key] = await f.arrayBuffer();
+      if (f.source) source = f.source;
       matched++;
     }
     if (matched > 0) {
       const count = Object.keys(map).length;
-      const rec = { kind: 'map', name: `${count} sound${count === 1 ? '' : 's'}`, map, count };
+      const rec = { kind: 'map', name: source || `${count} sound${count === 1 ? '' : 's'}`, map, count };
       await dbSet('sfx', rec);
       sfxResult = rec;
     }
