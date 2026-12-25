@@ -112,6 +112,7 @@ export class Game {
     this.run = run;
     this.owner = this.owner.map((r) => r.slice()); for (const [x, y] of cells) this.owner[y][x] = p + '#' + this.pieces;
     this.owner = this.owner.filter((_, y) => !res.cleared.includes(y)); while (this.owner.length < H) this.owner.push(Array(10).fill(''));
+    this.fx = { cells, cleared: res.cleared, spin: a.spin, p, empty: res.cleared.length > 0 && res.rows.every((r) => !r) };
     this.rows = res.rows; this.pieces++; const n = res.cleared.length; this.lines += n;
     this.garbage -= res.cleared.filter((y) => y < this.garbage).length; this.combo = n ? this.combo + 1 : 0; this.bestCombo = Math.max(this.bestCombo, this.combo);
     if (this.stack && values) this.score(values, p + cellKey(cells), this.pieces - 1);

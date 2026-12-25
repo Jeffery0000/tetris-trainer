@@ -1,16 +1,16 @@
 import { options } from './mech.js';
 export const MODES = [
-  { id: 'mech', kind: 'pattern', group: 'Practice', name: 'Mech Heart' },
-  { id: 'loop', play: 'mech', start: 'loop', kind: 'pattern', group: 'Practice', name: 'Mech Heart loop' },
-  { id: 'six', kind: 'stack', group: 'Practice', name: '6-3 stacking' },
-  { id: 'dig', start: '10', kind: 'stack', group: 'Practice', name: 'Downstacking' },
-  { id: 'four', start: 'empty', kind: 'stack', group: 'Practice', name: '4-wide' },
-  { id: 'ms2', kind: 'pattern', group: 'Openers', name: 'MS2' },
-  { id: 'sdpc', kind: 'pattern', group: 'Openers', name: 'SDPC' },
-  { id: 'stick', kind: 'pattern', group: 'Openers', name: 'Stickspin' },
-  { id: 'ndt', kind: 'pattern', group: 'Openers', name: 'New DT Cannon' },
-  { id: 'free', group: 'Play', name: 'Free play' },
-  { id: 'sprint', group: 'Play', name: '40 lines' },
+  { id: 'mech', color: 'T', icon: '.#.#. ##### ##### .###. ..#..', kind: 'pattern', group: 'Practice', name: 'Mech Heart' },
+  { id: 'loop', color: 'Z', icon: '##### #...# #.#.# #...# #####', play: 'mech', start: 'loop', kind: 'pattern', group: 'Practice', name: 'Mech Heart loop' },
+  { id: 'six', color: 'J', icon: '..... ##.#. ##.## ##.## ##.##', kind: 'stack', group: 'Practice', name: '6-3 stacking' },
+  { id: 'dig', color: 'L', icon: '..#.. ..#.. #.### ##.## #.###', start: '10', kind: 'stack', group: 'Practice', name: 'Downstacking' },
+  { id: 'four', color: 'S', icon: '#.... #.... #...# #...# #####', start: 'empty', kind: 'stack', group: 'Practice', name: '4-wide' },
+  { id: 'ms2', color: 'I', icon: '..... ##... .###. ..### .....', kind: 'pattern', group: 'Openers', name: 'MS2' },
+  { id: 'sdpc', color: 'S', icon: '..... ..##. .##.. ..... #####', kind: 'pattern', group: 'Openers', name: 'SDPC' },
+  { id: 'stick', color: 'T', icon: '..#.. ..#.. .###. ..#.. ..#..', kind: 'pattern', group: 'Openers', name: 'Stickspin' },
+  { id: 'ndt', color: 'J', icon: '###.. ..#.. .##.. ..#.. #####', kind: 'pattern', group: 'Openers', name: 'New DT Cannon' },
+  { id: 'free', color: 'O', icon: '..... .##.. .##.. ..... .....', group: 'Play', name: 'Free play' },
+  { id: 'sprint', color: 'L', icon: '#.... ##... ###.. ####. #####', group: 'Play', name: '40 lines' },
 ];
 const loop = (s) => !s.op;
 export const STARTS = [

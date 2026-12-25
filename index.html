@@ -10,11 +10,13 @@
 <body>
 <nav id="nav"></nav>
 <main>
-  <section class="side"><h2>Hold</h2><canvas id="hold" width="200" height="116"></canvas><dl id="stats"></dl></section>
-  <section class="well"><canvas id="board"></canvas><div id="toast" role="status"></div></section>
-  <section class="side"><h2>Next</h2><canvas id="next" width="200" height="580"></canvas></section>
+  <div id="play">
+    <section class="side left"><div class="box"><h2>Hold</h2><canvas id="hold" width="200" height="116"></canvas></div><div id="shout" aria-live="polite"></div><dl id="stats"></dl></section>
+    <section class="well"><canvas id="board"></canvas><div id="toast" role="status"></div></section>
+    <section class="side right"><div class="box"><h2>Next</h2><canvas id="next" width="200" height="580"></canvas></div></section>
+  </div>
   <section id="coach">
-    <h2>Helper</h2>
+    <div class="top"><h2>Helper</h2><span id="grade"></span></div>
     <canvas id="guide" aria-label="Where the next piece goes"></canvas>
     <p id="tip" role="status"></p>
     <div class="row"><button id="watch">Watch</button><button id="hide">Hide</button></div>

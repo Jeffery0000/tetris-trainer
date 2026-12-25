@@ -1,17 +1,19 @@
-import { SHAPES, cellsOf } from './engine.js';
+import { SHAPES, cellsOf, fits } from './engine.js';
 import { Game, NEXT } from './game.js';
 import { MODES } from './lessons.js';
+import { play, volume, wake } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const F = 1000 / 60;
 const DEFAULTS = {
-  das: 10, arr: 0.9, dcd: 1, gravity: 'normal', v: 2, guard: true, hints: true, pb: 0, bests: {}, mode: 'mech',
+  das: 10, arr: 0.9, dcd: 1, gravity: 'normal', v: 2, guard: true, volume: 0.4, hints: true, pb: 0, bests: {}, mode: 'mech',
   keys: { left: 'ArrowLeft', right: 'ArrowRight', soft: 'ArrowDown', hard: 'Space', cw: 'ArrowUp', cw2: 'KeyX', ccw: 'KeyZ', r180: 'KeyA', hold: 'KeyC', hold2: 'ShiftLeft', undo: 'Backspace', restart: 'KeyR' },
 };
 const KEYNAMES = { left: 'Left', right: 'Right', soft: 'Soft drop', hard: 'Hard drop', cw: 'Turn right', cw2: 'Turn right (2nd)', ccw: 'Turn left', r180: 'Turn 180', hold: 'Hold', hold2: 'Hold (2nd)', undo: 'Undo', restart: 'Restart' };
 let opts = structuredClone(DEFAULTS);
 try { const o = JSON.parse(localStorage.tetrisTrainer || '{}'); if (o.das !== undefined && !o.v) { o.gravity = 'normal'; o.v = 2; } opts = { ...opts, ...o, keys: { ...opts.keys, ...o.keys } }; } catch { /* first visit */ }
 Object.assign(opts, { friendly: true, retry: true, opener: 'short' }); // these used to be choices on the page
+volume(opts.volume);
 const store = () => { try { localStorage.tetrisTrainer = JSON.stringify(opts); } catch { /* private window */ } };
 const keyName = (c) => ({ ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', ShiftLeft: 'Shift', ShiftRight: 'R Shift' }[c] || c.replace(/^(Key|Digit)/, ''));
 
@@ -26,36 +28,38 @@ let game, epochBase = 0;
 
 // ---------- handling: times are exact, not rounded to screen frames ----------
 const held = new Set(), side = { left: 0, right: 0 };
-let last = 0, dir = '', arrLeft = 0, pauseUntil = 0, guardUntil = 0, fallAt = 0, lockAt = 0, resets = 0;
+let last = 0, dir = '', arrLeft = 0, pauseUntil = 0, guardUntil = 0, fallAt = 0, lockAt = 0, resets = 0, lowest = 99, onWall = 0;
 function update(now) {
   const dt = Math.max(0, now - last); last = now;
   if (held.has('soft') && !watching) game.soft(); // soft drop goes before sideways movement
   if (dir && game.live) {
     const das = opts.das * F, arr = opts.arr * F, before = side[dir];
-    side[dir] += dt;
+    for (const k of ['left', 'right']) if (held.has(k)) side[k] += dt; // both keys keep charging, like TETR.IO
     if (side[dir] >= das && now >= pauseUntil) {
       const dx = dir === 'left' ? -1 : 1;
       if (before < das) arrLeft = side[dir] - das + arr; else arrLeft += dt;
       if (arr <= 0) while (step(dx)); else while (arrLeft >= arr) { arrLeft -= arr; if (!step(dx)) { arrLeft = 0; break; } }
     }
   }
+  onWall = dir && game.live && side[dir] >= opts.das * F && !fits(game.rows, game.cur.p, game.cur.x + (dir === 'left' ? -1 : 1), game.cur.y, game.cur.r) ? (dir === 'left' ? -1 : 1) : 0;
   gravity(now);
 }
-function step(dx) { const ok = game.move(dx); if (ok) { touched(); if (held.has('soft')) game.soft(); } return ok; }
+function step(dx) { const ok = game.move(dx); if (ok) { play('move'); touched(); if (held.has('soft')) game.soft(); } return ok; }
 const speed = () => (game.lesson.id === 'sprint' ? 'normal' : opts.gravity);
 function touched() { if (lockAt && resets < 15) { lockAt = last + 500; resets++; } }
-function newPiece() { fallAt = last; lockAt = 0; resets = 0; }
+function newPiece() { fallAt = last; lockAt = 0; resets = 0; lowest = 99; }
 function gravity(now) {
   if (!game.live || speed() === 'off' || watching || !game.started || game.stuck || $('settings').open) { fallAt = now; lockAt = 0; return; }
   const each = speed() === 'slow' ? 2000 : 833; let n = 0;
   while (now - fallAt >= each && n++ < 40) { fallAt += each; if (game.fall()) lockAt = 0; }
-  if (game.ghostY === game.cur.y) { if (!lockAt) lockAt = now + 500; else if (now >= lockAt) { place(); if (opts.guard) guardUntil = now + 120; } } else lockAt = 0;
+  if (game.cur.y < lowest) { lowest = game.cur.y; resets = 0; } // a new lowest row gives the full time back
+  if (game.ghostY === game.cur.y) { if (!lockAt) { lockAt = now + 500; play('land'); } else if (now >= lockAt) { place(); if (opts.guard) guardUntil = now + 120; } } else lockAt = 0;
 }
 function place() {
-  const r = game.hard(); newPiece(); pauseUntil = last + opts.dcd * F;
-  if (r === 'wrong') wrongAt = last;
+  const was = game.cur, floor = was && game.ghostY, r = game.hard(); newPiece(); pauseUntil = last + opts.dcd * F;
+  if (r === 'wrong') { wrongAt = last; play('wrong'); push.x += 90; }
   if (r === 'ok') {
-    labelAt = last;
+    landed(was, floor);
     if (game.done && !watching) { const id = game.lesson.id; if (id === 'dig' || id === 'four') { const k = id + game.start, v = id === 'dig' ? game.pieces : game.bestCombo, b = opts.bests[k]; game.newPb = !b || (id === 'dig' ? v < b : v > b); if (game.newPb) { opts.bests[k] = v; store(); } } }
     if (game.done && game.lesson.id === 'sprint') { const t = game.time; game.newPb = !opts.pb || t < opts.pb; if (game.newPb) { opts.pb = t; store(); } }
   }
@@ -65,16 +69,16 @@ function act(k) {
   if (k === 'left' || k === 'right') { step(k === 'left' ? -1 : 1); return; }
   if (k === 'soft') { game.soft(); return; }
   if (k === 'hard') { place(); return; }
-  if (k === 'hold') { if (game.swap()) { newPiece(); pauseUntil = last + opts.dcd * F; panel(); } return; }
+  if (k === 'hold') { if (game.swap()) { play('hold'); newPiece(); pauseUntil = last + opts.dcd * F; panel(); } return; }
   const d = { cw: 1, r180: 2, ccw: 3 }[k];
-  if (d && game.rotate(d)) { touched(); pauseUntil = last + opts.dcd * F; if (held.has('soft')) game.soft(); }
+  if (d && game.rotate(d)) { play(game.cur.spin ? 'ready' : 'turn'); touched(); pauseUntil = last + opts.dcd * F; if (held.has('soft')) game.soft(); }
 }
 const down = new Set();
 function actionFor(code) { const k = Object.keys(opts.keys).find((a) => opts.keys[a] === code); return k && k.replace('2', ''); }
 addEventListener('keydown', (e) => {
   if ($('settings').open) return;
   const k = actionFor(e.code); if (!k || e.ctrlKey || e.metaKey) return;
-  e.preventDefault(); if (e.repeat || down.has(e.code)) return; down.add(e.code);
+  wake(); e.preventDefault(); if (e.repeat || down.has(e.code)) return; down.add(e.code);
   const now = Math.max(last, e.timeStamp); update(now);
   if (k === 'restart') { restart(); return; }
   if (k === 'undo') { stopWatch(); if (game.undo()) newPiece(); panel(); return; }
@@ -107,22 +111,52 @@ function watchStep(now) {
   stepAt = now + (k === 'hard' ? 420 : 170);
 }
 
+// ---------- feedback: the board moves, flashes and names big clears ----------
+const push = { x: 0, y: 0 }, at = { x: 0, y: 0 }, calm = matchMedia('(prefers-reduced-motion: reduce)');
+let trail = null, rowsAt = -1e9, rowsGone = [], bits = [];
+function landed(was, floor) {
+  const { cells, cleared, spin, p, empty } = game.fx, n = cleared.length, big = n && (spin || n === 4), fell = was.y - floor;
+  trail = { at: last, cells, fell, p }; push.y += 100 + Math.min(fell, 20) * 8 + n * 50; play('drop');
+  if (n) {
+    rowsAt = last; rowsGone = cleared; play(empty ? 'empty' : big ? 'big' : 'clear', n, game.combo - 1);
+    if (!calm.matches) for (const y of cleared) for (let x = 0; x < 10; x++) for (let i = 0; i < (big ? 3 : 1); i++) bits.push({ x: x + Math.random(), y: y + Math.random(), vx: (Math.random() - 0.5) * 9, vy: 2 + Math.random() * 7, at: last, c: big ? COLOR[p] : '#fff' });
+    const name = ['', 'Single', 'Double', 'Triple', 'Quad'][n], extra = [game.b2b > 1 ? `B2B x${game.b2b - 1}` : '', game.combo > 1 ? `${game.combo - 1} combo` : '', empty ? 'All clear' : ''].filter(Boolean);
+    if (big || extra.length || n > 1) shout((spin ? `<span style="color:${LIGHT[p]}">${spin === 'mini' ? 'Mini ' : ''}${p}-spin</span>` : '') + `<b>${name}</b>` + extra.map((t) => `<i>${t}</i>`).join(''));
+  }
+  if (game.over) play('over'); else if (game.done && !empty) play('done');
+}
+function shout(html) { const el = $('shout'); el.innerHTML = html; el.classList.remove('go'); void el.offsetWidth; if (html) el.classList.add('go'); }
+// A stiff spring, so the board gives a little and settles in about a fifth of a second
+let swayAt = 0;
+function sway(now) {
+  let t = Math.min(0.05, (now - swayAt) / 1000); swayAt = now;
+  if (calm.matches) { push.x = push.y = 0; return; }
+  for (; t > 0; t -= 0.004) for (const k of ['x', 'y']) { const goal = k === 'x' ? onWall * 3 : 0, h = Math.min(t, 0.004); push[k] += ((goal - at[k]) * 900 - push[k] * 42) * h; at[k] += push[k] * h; }
+  const css = Math.abs(at.x) + Math.abs(at.y) < 0.05 ? '' : `translate(${at.x.toFixed(2)}px,${at.y.toFixed(2)}px)`; if (sway.css !== css) $('play').style.transform = sway.css = css;
+}
+
 // ---------- drawing ----------
 const COLOR = { G: '#6a6a6a', I: '#0f9bd7', J: '#2141c6', L: '#e35b02', O: '#e39f02', S: '#59b101', T: '#af298a', Z: '#d70f37' };
+const LIGHT = { I: '#58c4f0', J: '#7d95ff', L: '#ff9350', O: '#ffd257', S: '#9be04f', T: '#ee7dd6', Z: '#ff6b7f' };
 const board = $('board'), ctx = board.getContext('2d'), SEE = 23;
-let size = 30, startAt = 0, wrongAt = -1e9, labelAt = -1e9;
+let size = 30, startAt = 0, wrongAt = -1e9;
 function resize() {
-  size = Math.max(16, Math.min(40, Math.floor((innerHeight - 40) / SEE), Math.floor((innerWidth - (innerWidth <= 1080 ? 128 + 2 * 70 + 150 + 64 : 176 + 2 * 96 + 200 + 104)) / 10))); const r = devicePixelRatio || 1;
+  const css = getComputedStyle(document.documentElement), v = (k) => parseFloat(css.getPropertyValue('--' + k));
+  size = Math.max(16, Math.min(42, Math.floor((innerHeight - 2 * v('pad')) / SEE), Math.floor((innerWidth - v('nav') - 2 * v('side') - v('help') - v('gap') - 2 * v('pad')) / 10)));
+  document.documentElement.style.setProperty('--cell', size + 'px'); const r = devicePixelRatio || 1;
   board.width = size * 10 * r; board.height = size * SEE * r; board.style.width = size * 10 + 'px'; board.style.height = size * SEE + 'px'; ctx.setTransform(r, 0, 0, r, 0, 0);
 }
 addEventListener('resize', resize);
 const X = (x) => x * size, Y = (y) => (SEE - 1 - y) * size;
-// Flat blocks like Jstris: no gaps, no lines
-function shape(cells, color) { ctx.fillStyle = color; for (const [x, y] of cells) ctx.fillRect(X(x), Y(y), size, size); }
+// Flat blocks in the Jstris colours, with a thin light edge along the top of each piece
+function shape(cells, color) {
+  const has = new Set(cells.map((c) => c.join())), e = Math.max(2, Math.round(size / 10)); ctx.fillStyle = color; for (const [x, y] of cells) ctx.fillRect(X(x), Y(y), size, size);
+  ctx.fillStyle = '#ffffff30'; for (const [x, y] of cells) if (!has.has(x + ',' + (y + 1))) ctx.fillRect(X(x), Y(y), size, e);
+}
 function draw(now) {
   const w = size * 10, top = Y(19);
   ctx.clearRect(0, 0, w, size * SEE); ctx.fillStyle = '#000'; ctx.fillRect(0, top, w, size * 20);
-  ctx.strokeStyle = '#101010'; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.strokeStyle = '#15171d'; ctx.lineWidth = 1; ctx.beginPath();
   for (let x = 1; x < 10; x++) { ctx.moveTo(X(x) + 0.5, top); ctx.lineTo(X(x) + 0.5, size * SEE); }
   for (let y = 0; y < 20; y++) { ctx.moveTo(0, Y(y) + 0.5); ctx.lineTo(w, Y(y) + 0.5); } ctx.stroke();
   // the stack
@@ -137,9 +171,21 @@ function draw(now) {
     for (const [x, y] of cellsOf({ ...game.cur, y: game.ghostY })) ctx.fillRect(X(x), Y(y), size, size);
     ctx.globalAlpha = 1;
   }
-  if (game.cur && !game.done) shape(cellsOf(game.cur), COLOR[game.cur.p]);
+  // hard drop: a streak behind the piece, then a quick flash where it lands
+  const since = trail ? now - trail.at : 1e9;
+  if (since < 160 && !calm.matches) {
+    const k = 1 - since / 160, tops = new Map(); for (const [x, y] of trail.cells) tops.set(x, Math.max(y, tops.get(x) ?? -1));
+    for (const [x, y] of tops) { const up = Math.min(trail.fell, 14) * size; if (!up) continue; const g = ctx.createLinearGradient(0, Y(y) - up, 0, Y(y)); g.addColorStop(0, '#ffffff00'); g.addColorStop(1, '#ffffff'); ctx.globalAlpha = 0.28 * k; ctx.fillStyle = g; ctx.fillRect(X(x), Y(y) - up, size, up); }
+    if (!game.fx.cleared.length) { ctx.globalAlpha = 0.5 * k; ctx.fillStyle = '#fff'; for (const [x, y] of trail.cells) ctx.fillRect(X(x), Y(y), size, size); } ctx.globalAlpha = 1;
+  }
+  if (now - rowsAt < 240) { const k = 1 - (now - rowsAt) / 240; ctx.globalAlpha = k; ctx.fillStyle = '#fff'; for (const y of rowsGone) { const h = size * k; ctx.fillRect(0, Y(y) + (size - h) / 2, w, h); } ctx.globalAlpha = 1; }
+  if (bits.length) { bits = bits.filter((b) => now - b.at < 550); for (const b of bits) { const t = (now - b.at) / 1000; ctx.globalAlpha = 1 - t / 0.55; ctx.fillStyle = b.c; ctx.fillRect((b.x + b.vx * t) * size, (SEE - (b.y + b.vy * t - 14 * t * t)) * size, size / 7, size / 7); } ctx.globalAlpha = 1; }
+  if (game.cur && !game.done) {
+    const cells = cellsOf(game.cur); shape(cells, COLOR[game.cur.p]);
+    if (lockAt) { ctx.globalAlpha = 0.45 * Math.max(0, 1 - (lockAt - now) / 500); ctx.fillStyle = '#000'; for (const [x, y] of cells) ctx.fillRect(X(x), Y(y), size, size); ctx.globalAlpha = 1; } // gets darker as it is about to lock
+  }
   if (now - wrongAt < 450) { ctx.globalAlpha = 1 - (now - wrongAt) / 450; ctx.fillStyle = '#ff2338'; for (const [x, y] of game.wrong) ctx.fillRect(X(x), Y(y), size, size); ctx.globalAlpha = 1; }
-  ctx.strokeStyle = '#393939'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(1, top); ctx.lineTo(1, size * SEE - 1); ctx.lineTo(w - 1, size * SEE - 1); ctx.lineTo(w - 1, top); ctx.stroke();
+  ctx.strokeStyle = '#8f98ab'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(1, top); ctx.lineTo(1, size * SEE - 1); ctx.lineTo(w - 1, size * SEE - 1); ctx.lineTo(w - 1, top); ctx.stroke();
 }
 // The helper: a small copy of the board on the side, with only the next move on it
 const guide = $('guide'), gtx = guide.getContext('2d');
@@ -147,9 +193,9 @@ function drawGuide() {
   const s = 40, w = s * 10, h = s * 20, fill = (x, y, c) => { gtx.fillStyle = c; gtx.fillRect(x * s, (19 - y) * s, s, s); };
   if (guide.width !== w) { guide.width = w; guide.height = h; }
   gtx.fillStyle = '#000'; gtx.fillRect(0, 0, w, h);
-  for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) if (game.owner[y][x]) fill(x, y, '#4a4a4a');
+  for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) if (game.owner[y][x]) fill(x, y, '#4b5263');
   const m = shown(); if (m) for (const [x, y] of m.cells) fill(x, y, COLOR[m.p]);
-  gtx.strokeStyle = '#393939'; gtx.lineWidth = 4; gtx.strokeRect(2, 2, w - 4, h - 4);
+  gtx.strokeStyle = '#3a4152'; gtx.lineWidth = 4; gtx.strokeRect(2, 2, w - 4, h - 4);
 }
 const shown = () => (opts.hints || game.reveal) && game.live && game.hint;
 function mini(cv, list, dim) {
@@ -164,8 +210,9 @@ const clock = (ms) => { const t = ms / 1000, m = Math.floor(t / 60); return (m ?
 function stats() {
   const t = game.started ? (game.done ? game.time : last - startAt) : 0; if (!game.done && !game.over) game.time = t;
   const id = game.lesson.id;
-  const list = id === 'six' ? [['Score', game.accuracy]] : id === 'dig' ? [['Rows left', game.garbage]] : id === 'four' ? [['Combo', game.combo]] : game.coached ? []
-    : id === 'sprint' ? [['Time', clock(game.time)], ['Lines left', Math.max(0, 40 - game.lines)]] : [['Lines', game.lines]];
+  const pps = ['Pieces / sec', game.time > 0 ? (game.pieces / game.time * 1000).toFixed(2) : '0.00'];
+  const list = id === 'six' ? [['T-spins', game.tspins], ['Score', game.accuracy], pps] : id === 'dig' ? [['Rows left', game.garbage], ['Score', game.accuracy], pps] : id === 'four' ? [['Combo', Math.max(0, game.combo - 1)], ['Score', game.accuracy], pps]
+    : id === 'sprint' ? [['Lines left', Math.max(0, 40 - game.lines)], pps, ['Time', clock(game.time)]] : [['Lines', game.lines], pps];
   const html = list.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join(''); if (stats.html !== html) $('stats').innerHTML = stats.html = html;
 }
 function panel() {
@@ -179,24 +226,27 @@ function panel() {
   $('toast').textContent = msg;
   $('coach').hidden = !game.coached && !game.stack;
   const h = shown(), bad = game.last === 'Mistake' || game.last === 'OK';
-  $('tip').textContent = [h && h.useHold ? 'Hold first' : h && h.spin && h.clears ? 'Spin it in' : '', game.stack && !game.reveal ? (bad ? `${game.last}. ${key('undo')} to redo` : game.last) : ''].filter(Boolean).join('\n');
+  const grade = game.stack && !game.reveal ? game.last : ''; $('grade').textContent = $('grade').dataset.g = grade;
+  $('tip').textContent = [last - wrongAt < 900 ? 'Wrong spot, try again' : h && h.useHold ? 'Hold first' : h && h.spin && h.clears ? 'Spin it in' : '', grade && bad ? `${key('undo')} to redo` : ''].filter(Boolean).join('\n');
 }
-function restart() { stopWatch(); game.reset(); newPiece(); panel(); }
+function restart() { stopWatch(); game.reset(); clean(); newPiece(); panel(); }
+function clean() { trail = null; bits = []; rowsAt = wrongAt = -1e9; shout(''); }
 function open(id) {
   const m = MODES.find((x) => x.id === id); opts.mode = id; store(); stopWatch();
   game = new Game(m.play || id, m.start || 'begin', opts, ask, epochBase += 1e6);
-  newPiece(); for (const b of $('nav').querySelectorAll('[data-id]')) b.setAttribute('aria-current', b.dataset.id === id);
+  document.documentElement.style.setProperty('--glow', COLOR[m.color]); clean(); newPiece(); for (const b of $('nav').querySelectorAll('[data-id]')) b.setAttribute('aria-current', b.dataset.id === id);
   panel();
 }
 
 // ---------- menus ----------
 let group = '';
+const art = (g) => `<svg viewBox="0 0 5 5" aria-hidden="true"><path d="${g.split(' ').flatMap((r, y) => [...r].map((c, x) => (c === '#' ? `M${x} ${y}h1v1h-1z` : ''))).join('')}"/></svg>`;
 for (const l of MODES) {
   if (l.group !== group) { const h = document.createElement('h2'); h.textContent = group = l.group; $('nav').append(h); }
-  const b = document.createElement('button'); b.textContent = l.name; b.dataset.id = l.id; b.onclick = () => { b.blur(); open(l.id); }; $('nav').append(b);
+  const b = document.createElement('button'); b.innerHTML = art(l.icon) + l.name; b.title = l.name; b.style.setProperty('--me', COLOR[l.color]); b.dataset.id = l.id; b.onclick = () => { b.blur(); open(l.id); }; $('nav').append(b);
 }
-const sb = document.createElement('button'); sb.className = 'set'; sb.textContent = 'Settings'; sb.onclick = () => { stopWatch(); settings(); $('settings').showModal(); sb.blur(); }; $('nav').append(sb);
-$('watch').onclick = (e) => { e.target.blur(); if (watching) { stopWatch(); return; } watching = true; stepAt = 0; script = []; e.target.textContent = 'Stop'; e.target.classList.add('on'); };
+const sb = document.createElement('button'); sb.className = 'set'; sb.innerHTML = art('##### ..... ##### ..... #####') + 'Settings'; sb.title = 'Settings'; sb.onclick = () => { stopWatch(); settings(); $('settings').showModal(); sb.blur(); }; $('nav').append(sb);
+$('watch').onclick = (e) => { wake(); e.target.blur(); if (watching) { stopWatch(); return; } watching = true; stepAt = 0; script = []; if (!game.started) { game.started = true; startAt = last; } e.target.textContent = 'Stop'; e.target.classList.add('on'); };
 const hideName = () => { $('hide').textContent = opts.hints ? 'Hide' : 'Show'; }; hideName();
 $('hide').onclick = (e) => { e.target.blur(); opts.hints = !opts.hints; store(); hideName(); panel(); };
 function settings() {
@@ -208,6 +258,7 @@ function settings() {
   }
   const g = document.createElement('select'); for (const [v, t] of [['off', 'Off'], ['slow', 'Slow'], ['normal', 'Normal']]) g.add(new Option(t, v, false, opts.gravity === v));
   g.onchange = () => { opts.gravity = g.value; store(); }; field('Gravity', g);
+  const vol = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.05, value: opts.volume }); vol.oninput = () => { opts.volume = +vol.value; volume(opts.volume); wake(); play('drop'); store(); }; field('Sound', vol);
   const c = Object.assign(document.createElement('input'), { type: 'checkbox', checked: opts.guard }); c.style.width = '18px'; c.onchange = () => { opts.guard = c.checked; store(); }; field('Stop accidental hard drops', c);
   const ks = $('keys'); ks.innerHTML = '';
   for (const k in KEYNAMES) {
@@ -221,4 +272,4 @@ $('settings').addEventListener('close', panel);
 if (location.hostname === "localhost") Object.defineProperty(globalThis, "game", { get: () => game }); // for testing
 resize(); open(MODES.some((l) => l.id === opts.mode) ? opts.mode : 'mech');
 last = performance.now();
-(function frame() { const now = Math.max(last, performance.now()); update(now); watchStep(now); draw(now); drawGuide(); stats(); requestAnimationFrame(frame); })();
+(function frame() { const now = Math.max(last, performance.now()); update(now); watchStep(now); sway(now); draw(now); drawGuide(); stats(); requestAnimationFrame(frame); })();
