@@ -130,6 +130,15 @@ assert.equal(sGrid.I.sx, 192);
 assert.equal(sGrid.J.sy, 48);
 assert.equal(sGrid.T.sx, 48);
 
+const sConn = sliceSkin({ width: 2048, height: 2048 });
+assert.equal(sConn.Z.connected, true);
+assert.equal(sConn.Z.sw, 96);
+assert.equal(sConn.L.sx, 384);
+assert.equal(sConn.I.sx, 0);
+assert.equal(sConn.I.sy, 576);
+assert.equal(sConn.T.sx, 768);
+assert.equal(sConn.T.sy, 576);
+
 assert.equal(normalizeSoundName('harddrop.ogg'), 'drop');
 assert.equal(normalizeSoundName('rotate.wav'), 'turn');
 assert.equal(normalizeSoundName('spin.ogg'), 'ready');

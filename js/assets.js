@@ -51,7 +51,7 @@ export function sliceSkin(img) {
   const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
   if (!w || !h) return null;
   const ratio = w / h, out = {};
-  const add = (p, sx, sy, sw, sh) => { out[p] = { img, sx, sy, sw, sh }; };
+  const add = (p, sx, sy, sw, sh, connected = false) => { out[p] = { img, sx, sy, sw, sh, connected }; };
 
   if (ratio > 11.2 && ratio < 13.5) {
     // 372x30 (12 tiles with 1px spacing) or 12-tile seamless strip
@@ -65,8 +65,15 @@ export function sliceSkin(img) {
     // 7-tile strip (Z L O S I J T)
     const step = w / 7, tile = Math.min(h, Math.floor(step));
     ORDER_TETRIO.slice(0, 7).forEach((p, i) => add(p, Math.round(i * step), 0, tile, tile));
+  } else if (ratio > 0.95 && ratio < 1.05 && w >= 1024) {
+    // TETR.IO v6.1+ connected sheet (2048x2048 or 1024x1024): 5x2 clusters of 4x6 connected tiles
+    const tile = Math.round(w * 96 / 2048), bw = tile * 4, bh = tile * 6;
+    const row0 = ['Z', 'L', 'O', 'S', 'G'];
+    const row1 = ['I', 'J', 'T', 'H'];
+    row0.forEach((p, i) => add(p, i * bw, 0, tile, tile, true));
+    row1.forEach((p, i) => add(p, i * bw, bh, tile, tile, true));
   } else if (ratio > 0.9 && ratio < 2.2) {
-    // TETR.IO v6.1+ 256x256 / 512x512 / 512x256 grid: 5 cols x 2 rows of (w * 48 / 256) tiles
+    // TETR.IO v6.1+ unconnected sheet (256x256 / 512x512 / 512x256): 5x2 grid of (w * 48 / 256) tiles
     const tile = Math.round(w * 48 / 256);
     const row0 = ['Z', 'L', 'O', 'S', 'I'];
     const row1 = ['J', 'T', 'H', 'G', 'H'];
@@ -235,7 +242,7 @@ export async function importFiles(fileList) {
     } else expanded.push(f);
   }
   let skinResult = null, sfxResult = null;
-  const audioFiles = [], jsonFiles = [];
+  const audioFiles = [], jsonFiles = [], imgFiles = [];
 
   for (const f of expanded) {
     const ext = f.name.toLowerCase().split('.').pop();
@@ -252,13 +259,21 @@ export async function importFiles(fileList) {
         sfxResult = rec;
       }
     } else if (['png', 'webp', 'jpg', 'jpeg', 'svg'].includes(ext)) {
-      const url = bufferToDataUrl(await f.arrayBuffer(), ext);
-      skinResult = await saveSkinFromUrl(url, f.name);
+      imgFiles.push({ f, ext });
     } else if (['json', 'rsd'].includes(ext)) {
       jsonFiles.push(f);
     } else if (['ogg', 'opus', 'mp3', 'wav', 'm4a'].includes(ext)) {
       audioFiles.push(f);
     }
+  }
+
+  // Prefer the main minos image over ghost/preview images when a zip has multiple PNGs
+  if (imgFiles.length) {
+    const pick = imgFiles.find(({ f }) => /mino|skin/i.test(f.name) && !/ghost/i.test(f.name))
+      || imgFiles.find(({ f }) => !/ghost/i.test(f.name))
+      || imgFiles[0];
+    const url = bufferToDataUrl(await pick.f.arrayBuffer(), pick.ext);
+    skinResult = await saveSkinFromUrl(url, pick.f.name);
   }
 
   // Sprite audio + atlas JSON pair (e.g. tetrio.ogg + tetrio.json)

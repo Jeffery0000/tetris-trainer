@@ -211,17 +211,24 @@ const X = (x) => x * size, Y = (y) => (SEE - 1 - y) * size;
 
 // Draw a connected group of cells (uses loaded TETR.IO skin if present, otherwise sleek flat-matte connected style)
 function drawGroup(c, cells, p, s, pxOf, pyOf, exposedTop = null) {
+  const has = new Set(cells.map(([x, y]) => x + ',' + y));
   const tile = customSkin && (customSkin[p] || (p === 'H' && customSkin.G));
   if (tile) {
     for (const [x, y] of cells) {
       const px = pxOf(x), py = pyOf(y);
-      c.drawImage(tile.img, tile.sx, tile.sy, tile.sw, tile.sh, px, py, s, s);
+      let sx = tile.sx, sy = tile.sy;
+      if (tile.connected) {
+        const n = has.has(x + ',' + (y + 1)), so = has.has(x + ',' + (y - 1)), w = has.has((x - 1) + ',' + y), e = has.has((x + 1) + ',' + y);
+        const col = w ? (e ? 2 : 3) : (e ? 1 : 0);
+        const row = n ? (so ? 1 : 2) : (so ? 0 : 3);
+        sx += col * tile.sw; sy += row * tile.sh;
+      }
+      c.drawImage(tile.img, sx, sy, tile.sw, tile.sh, px, py, s, s);
       if (p === 'H' && !customSkin.H) { c.fillStyle = 'rgba(10,12,18,0.55)'; c.fillRect(px, py, s, s); }
       if (exposedTop && exposedTop(x, y)) { c.fillStyle = 'rgba(255,255,255,0.28)'; c.fillRect(px, py, s, Math.max(2, Math.round(s * 0.07))); }
     }
     return;
   }
-  const has = new Set(cells.map(([x, y]) => x + ',' + y));
   const lip = Math.max(2, Math.round(s * 0.12)), topLip = Math.max(2, Math.round(s * 0.07));
   for (const [x, y] of cells) {
     const px = pxOf(x), py = pyOf(y);
