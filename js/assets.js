@@ -189,8 +189,9 @@ export async function importFiles(fileList) {
     const ext = f.name.toLowerCase().split('.').pop();
     if (ext === 'tpse') {
       const data = JSON.parse(await f.text());
-      if (data.skin && typeof data.skin === 'string') {
-        skinResult = await saveSkinFromUrl(data.skin, f.name);
+      const skinUrl = typeof data.skin === 'string' ? data.skin : typeof data.skinSvg === 'string' ? data.skinSvg : '';
+      if (skinUrl) {
+        skinResult = await saveSkinFromUrl(skinUrl, f.name);
       }
       const atlas = parseAtlas(data.customSoundAtlas);
       if (atlas && typeof data.customSounds === 'string') {
@@ -198,7 +199,7 @@ export async function importFiles(fileList) {
         await dbSet('sfx', rec);
         sfxResult = rec;
       }
-    } else if (['png', 'webp', 'jpg', 'jpeg'].includes(ext)) {
+    } else if (['png', 'webp', 'jpg', 'jpeg', 'svg'].includes(ext)) {
       const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
       skinResult = await saveSkinFromUrl(url, f.name);
     } else if (['json', 'rsd'].includes(ext)) {

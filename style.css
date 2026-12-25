@@ -84,7 +84,10 @@ dialog { margin: auto; background: #10131c; color: var(--ink); border: 1px solid
 #assets { border-top: 1px solid #232836; padding-top: 14px; margin-bottom: 18px; }
 #assets .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 #assets .info { font-size: 13px; color: var(--dim); }
+#assets .links { font-size: 13px; color: var(--dim); margin-top: 8px; }
+#assets a { color: #7cd8fa; text-decoration: none; } #assets a:hover { text-decoration: underline; }
 #assets .btns { display: flex; gap: 6px; }
+body.dropping::after { content: "DROP SKIN OR SOUND FILES TO LOAD"; position: fixed; inset: 14px; border: 2px dashed #7cd8fa; border-radius: 8px; background: rgba(8, 10, 16, 0.86); color: #f2f4fa; display: grid; place-items: center; font: 700 24px/1.2 var(--wide); letter-spacing: 0.08em; pointer-events: none; z-index: 999; }
 [hidden] { display: none !important; }
 
 @media (max-width: 1080px) {

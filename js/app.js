@@ -537,6 +537,17 @@ function settings() {
   }
   renderAssets();
 }
+async function handleFiles(files) {
+  if (!files || !files.length) return;
+  try {
+    const { skinResult, sfxResult } = await importFiles(files);
+    if (skinResult) { customSkin = skinResult.skin; skinLabel = skinResult.name; panel(); }
+    if (sfxResult) { loadCustomSfx(sfxResult); sfxLabel = sfxResult.name; wake(); }
+    const msg = !skinResult && !sfxResult ? 'No matching skin or TETR.IO sound files found' : '';
+    if ($('settings').open) renderAssets(msg);
+    else if (skinResult || sfxResult) shout(`<b>Loaded</b><i>${[skinResult && 'Skin', sfxResult && 'Sounds'].filter(Boolean).join(' + ')}</i>`);
+  } catch { if ($('settings').open) renderAssets('Could not read those files'); }
+}
 function renderAssets(status = '') {
   const box = $('assets'); box.innerHTML = '';
   const h = document.createElement('h2'); h.textContent = 'Skin & sounds (saved on this device only)'; box.append(h);
@@ -544,16 +555,8 @@ function renderAssets(status = '') {
   const info = document.createElement('div'); info.className = 'info';
   info.textContent = status || `Skin: ${skinLabel || 'Built-in'}  |  Sounds: ${sfxLabel || 'Built-in'}`;
   const btns = document.createElement('div'); btns.className = 'btns';
-  const picker = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true, accept: '.png,.webp,.jpg,.jpeg,.ogg,.opus,.mp3,.wav,.m4a,.json,.rsd,.tpse' });
-  picker.onchange = async () => {
-    if (!picker.files.length) return;
-    try {
-      const { skinResult, sfxResult } = await importFiles(picker.files);
-      if (skinResult) { customSkin = skinResult.skin; skinLabel = skinResult.name; panel(); }
-      if (sfxResult) { loadCustomSfx(sfxResult); sfxLabel = sfxResult.name; wake(); }
-      renderAssets(!skinResult && !sfxResult ? 'No matching skin or TETR.IO sound files found' : '');
-    } catch { renderAssets('Could not read those files'); }
-  };
+  const picker = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true, accept: '.png,.webp,.jpg,.jpeg,.svg,.ogg,.opus,.mp3,.wav,.m4a,.json,.rsd,.tpse' });
+  picker.onchange = () => handleFiles(picker.files);
   const loadBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Load files' });
   loadBtn.onclick = () => picker.click();
   btns.append(picker, loadBtn);
@@ -568,7 +571,15 @@ function renderAssets(status = '') {
     btns.append(cx);
   }
   bar.append(info, btns); box.append(bar);
+  const links = document.createElement('div'); links.className = 'links';
+  links.innerHTML = 'Drag and drop .tpse, .png, or sound files anywhere on the page. Packs: <a href="https://you.have.fail/tetrioplus/" target="_blank" rel="noopener">you.have.fail</a> or <a href="https://tetrio.team2xh.net/?t=skins" target="_blank" rel="noopener">team2xh skins</a>';
+  box.append(links);
 }
+let dragDepth = 0;
+addEventListener('dragenter', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); dragDepth++; document.body.classList.add('dropping'); } });
+addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+addEventListener('dragleave', () => { if (dragDepth > 0 && --dragDepth === 0) document.body.classList.remove('dropping'); });
+addEventListener('drop', (e) => { dragDepth = 0; document.body.classList.remove('dropping'); if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); handleFiles(e.dataTransfer.files); } });
 $('defaults').onclick = () => { const { das, arr, dcd, sdf, cancelDas, gravity, guard, keys } = structuredClone(DEFAULTS); Object.assign(opts, { das, arr, dcd, sdf, cancelDas, gravity, guard, keys }); store(); settings(); };
 $('settings').addEventListener('close', panel);
 
