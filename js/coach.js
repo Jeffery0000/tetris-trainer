@@ -56,11 +56,18 @@ const MODE = {
       return -g * 11 - holes * 4.5 - over - bump * 0.55 - Math.max(0, max - g) * 0.7 - Math.max(0, max - 15) * 8;
     },
   },
-  // Columns 1-6 go up; columns 7-10 are for the combo
+  // Columns 1-6 go up; columns 7-10 are for the combo (or cols 1-3 & 8-10 with center well 4-7)
   four: {
     clear: () => 0,
-    board(rows) {
+    board(rows, _g, center) {
       const h = heights(rows); let holes = 0, bump = 0, well = 0;
+      if (center) {
+        for (const x of [0, 1, 2, 7, 8, 9]) for (let y = 0; y < h[x]; y++) if (!((rows[y] >> x) & 1)) holes++;
+        for (const [a, b] of [[0, 1], [1, 2], [7, 8], [8, 9]]) { const d = Math.abs(h[a] - h[b]); bump += d + (d > 2 ? d : 0); }
+        for (let y = 0; y < 20; y++) well += COUNT[rows[y] & 120];
+        const l = (h[0] + h[1] + h[2]) / 3, r = (h[7] + h[8] + h[9]) / 3;
+        return -holes * 9 - bump - Math.abs(l - r) * 1.4 - well * 40 + (l + r) * 0.15;
+      }
       for (let x = 0; x < 6; x++) for (let y = 0; y < h[x]; y++) if (!((rows[y] >> x) & 1)) holes++;
       for (let x = 0; x < 5; x++) { const d = Math.abs(h[x] - h[x + 1]); bump += d + (d > 2 ? d : 0); }
       for (let y = 0; y < 20; y++) well += COUNT[rows[y] & 960];
@@ -68,14 +75,18 @@ const MODE = {
     },
   },
 };
-const top6 = (rows) => { let y = 0; while ((rows[y] & 63) === 63) y++; return y; };
-// Ready to combo once the left side is tall enough (or a combo is already going)
-export const comboing = (rows, combo) => combo > 0 || top6(rows) >= 14 || (top6(rows) >= 8 && rows.some((r) => r & 960));
+const topWall = (rows, center) => { const m = center ? 903 : 63; let y = 0; while ((rows[y] & m) === m) y++; return y; };
+// Ready to combo once the walls are tall enough (or a combo is already going)
+export const comboing = (rows, combo, center = false) => {
+  const t = topWall(rows, center), w = center ? 120 : 960;
+  return combo > 0 || t >= 14 || (t >= 8 && rows.some((r) => r & w));
+};
 
 const REACH = 5;
 // Every spot for the current piece and the piece you could swap to, best first
 export function rank(pos, { width = 34 } = {}) {
-  const { mode, hold, queue, canHold = true } = pos, combo = mode === 'four' && comboing(pos.rows, pos.combo || 0), M = MODE[mode], memo = new Map(), clip = queue.slice(0, REACH + 1);
+  const { mode, hold, queue, canHold = true, center = false } = pos, combo = mode === 'four' && comboing(pos.rows, pos.combo || 0, center), M = MODE[mode], memo = new Map(), clip = queue.slice(0, REACH + 1);
+  const inWell = (x) => (center ? x >= 3 && x <= 6 : x >= 6);
   const look = (rows, p) => { let t = 0; while (t < H && rows[t]) t++; const k = p + rows.slice(0, t).join(); let v = memo.get(k); if (!v) memo.set(k, (v = spots(rows, p))); return v; };
   let layer = [{ rows: pos.rows, i: 0, hold: hold || '', got: 0, b2b: pos.b2b || 0, g: pos.garbage || 0, combo: pos.combo || 0, root: null, dead: false }], best = new Map();
   for (let depth = 0; layer.length; depth++) {
@@ -87,12 +98,14 @@ export function rank(pos, { width = 34 } = {}) {
       for (const [p, nh, ni, useHold] of can) for (const m of look(s.rows, p)) {
         const res = lock(s.rows, m.cells), n = res.cleared.length, lost = res.cleared.filter((y) => y < s.g).length, g = s.g - lost;
         let got = s.got, cb = s.combo, dead = s.dead;
-        if (combo && depth && m.cells.some((c) => c[0] < 6)) continue;
-        if (combo) { if (m.cells.some((c) => c[0] < 6)) got -= 6; if (n) { cb++; if (!dead) got += 10; } else { if (cb) dead = true; cb = 0; got -= 3; } } else got += M.clear(n, m.spin, p, s.b2b) - (mode === 'dig' ? 0.6 : 0) - (mode === 'four' && m.cells.some((c) => c[0] > 5) ? 300 : 0);
+        const outsideWell = m.cells.some((c) => !inWell(c[0]));
+        const touchesWell = m.cells.some((c) => inWell(c[0]));
+        if (combo && depth && outsideWell) continue;
+        if (combo) { if (outsideWell) got -= 6; if (n) { cb++; if (!dead) got += 10; } else { if (cb) dead = true; cb = 0; got -= 3; } } else got += M.clear(n, m.spin, p, s.b2b) - (mode === 'dig' ? 0.6 : 0) - (mode === 'four' && touchesWell ? 300 : 0);
         if (Math.max(...m.cells.map((c) => c[1])) > 19) got -= 60;
         const b2b = n ? (m.spin || n === 4 ? s.b2b + 1 : 0) : s.b2b, key = ni + nh + (depth ? '' : p) + res.rows.slice(0, 24).join() + (combo ? cb : '');
         const root = s.root || { p, useHold, k: m.k, cells: m.cells, spin: m.spin, clears: n };
-        let v = got + (combo ? (dead && s.dead ? -20 : dead ? -10 : wellScore(res.rows)) : M.board(res.rows, g));
+        let v = got + (combo ? (dead && s.dead ? -20 : dead ? -10 : wellScore(res.rows, center)) : M.board(res.rows, g, center));
         if (mode === 'dig' && !g) v += 40 - depth * 6;
         const old = next.get(key); if (old && old.v >= v && depth) continue;
         next.set(depth ? key : root.p + root.k, { rows: res.rows, i: ni, hold: nh, got, b2b, g, combo: cb, root, dead, v });
@@ -113,9 +126,10 @@ export function rank(pos, { width = 34 } = {}) {
 }
 // How many different pieces can keep the combo going from here
 const wells = new Map();
-function wellScore(rows) {
-  const t = top6(rows); let low = 0; while (rows[low] & 960 && low < t) low++;
-  const w = rows.slice(0, low).map((r) => (r >> 6) & 15), k = w.join() + (low < t - 3 ? '' : '!' + t); let v = wells.get(k);
+function wellScore(rows, center = false) {
+  const t = topWall(rows, center), mask = center ? 120 : 960, shift = center ? 3 : 6;
+  let low = 0; while (rows[low] & mask && low < t) low++;
+  const w = rows.slice(0, low).map((r) => (r >> shift) & 15), k = (center ? 'c' : 's') + w.join() + (low < t - 3 ? '' : '!' + t); let v = wells.get(k);
   if (v === undefined) {
     let n = 0; for (const p of 'IJLOSTZ') if (spots(rows, p).some((m) => lock(rows, m.cells).cleared.length)) n++;
     const over = w.reduce((a, r) => a + COUNT[r], 0); v = n * 1.5 - Math.abs(over - 3) * 0.8 - Math.max(0, low - t) * 2; if (wells.size > 20000) wells.clear(); wells.set(k, v);
@@ -132,10 +146,16 @@ function rankMirror(pos) {
 export function advise(pos) {
   const list = pos.mirror ? rankMirror(pos) : rank(pos), b = list[0]; if (!b) return null;
   const hit = reach(pos.rows, b.p).get(b.k);
-  return { p: b.p, useHold: b.useHold, cells: b.cells, spin: b.spin, clears: b.clears, path: hit ? hit.path : [], rest: [], values: list.map((m) => [m.p + m.k, m.v]), phase: pos.mode === 'four' && comboing(pos.rows, pos.combo || 0) ? 'combo' : pos.mode };
+  return { p: b.p, useHold: b.useHold, cells: b.cells, spin: b.spin, clears: b.clears, path: hit ? hit.path : [], rest: [], values: list.map((m) => [m.p + m.k, m.v]), phase: pos.mode === 'four' && comboing(pos.rows, pos.combo || 0, !!pos.center) ? 'combo' : pos.mode };
 }
 // 0 = the best move, bigger = worse
 export function grade(loss) { return loss <= 1.5 ? 'Best' : loss <= 5 ? 'Good' : loss <= 12 ? 'OK' : 'Mistake'; }
 
 export function garbage(n, random) { const rows = Array(H).fill(0); let last = -1; for (let y = n - 1; y >= 0; y--) { let x; do x = Math.floor(random() * 10); while (x === last); rows[y] = 1023 ^ (1 << (last = x)); } return rows; }
-export function wall(n, random) { const rows = Array(H).fill(0); for (let y = 0; y < n; y++) rows[y] = 63; const r = [[448], [896], [64 + 128 + 512], [64 + 256 + 512], [192, 64], [768, 512], [128 + 64, 128], [256 + 512, 256]][Math.floor(random() * 8)]; r.forEach((v, y) => { rows[y] |= v; }); return rows; }
+export function wall(n, random, center = false) {
+  const rows = Array(H).fill(0), base = center ? 903 : 63, shift = center ? 3 : 6;
+  for (let y = 0; y < n; y++) rows[y] = base;
+  const r = [[7], [14], [1 + 2 + 8], [1 + 4 + 8], [3, 1], [12, 8], [3, 2], [12, 4]][Math.floor(random() * 8)];
+  r.forEach((v, y) => { rows[y] |= v << shift; });
+  return rows;
+}

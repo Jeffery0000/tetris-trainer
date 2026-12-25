@@ -15,8 +15,13 @@ export const MODES = [
   { id: 'blitz', color: 'Z', icon: '..##. .##.. ####. ..##. .##..', group: 'Play', name: 'Blitz' },
   { id: 'versus', color: 'T', icon: '#...# .#.#. ..#.. .#.#. #...#', group: 'Play', name: 'Versus' },
 ];
-// Modes with a left and a right version. Openers can also take whichever side fits the pieces
-export const SIDES = { ms2: 3, sdpc: 3, stick: 3, ndt: 3, six: 2, four: 2 };
+// Modes with side/layout switches in the helper
+const OPENER_SIDES = [['', 'Either'], ['normal', 'Normal'], ['mirror', 'Mirror']];
+export const SIDES = {
+  ms2: OPENER_SIDES, sdpc: OPENER_SIDES, stick: OPENER_SIDES, ndt: OPENER_SIDES,
+  six: [['normal', 'Normal'], ['mirror', 'Mirror']],
+  four: [['normal', 'Normal'], ['center', 'Center'], ['mirror', 'Mirror']],
+};
 // What the opener finder looks for
 export const FIND = [['short', 'Mech Heart'], ['ms2', 'MS2'], ['sdpc', 'SDPC'], ['stick', 'Stickspin'], ['ndt', 'New DT Cannon']];
 const loop = (s) => !s.op;

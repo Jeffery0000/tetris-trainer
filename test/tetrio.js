@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { H, rng } from '../js/engine.js';
 import { Game } from '../js/game.js';
 import { BLITZ_MS, attackFor, vsScore, apmScore, blitzLevel, blitzGravity, blitzScore, isFinesseFault, cancelGarbage, popReadyGarbage, pushGarbage } from '../js/tetrio.js';
+import { wall, comboing, advise } from '../js/coach.js';
 
 // 1. TETR.IO Season 2 base attack, multiplier combo, B2B chaining, Surge, and All Clear
 assert.equal(attackFor({ lines: 1, spin: '', b2b: 0, combo: 0 }).attack, 0);
@@ -100,5 +101,13 @@ assert.equal(versus.hard(1000, rng(7)), 'ok');
 assert.equal(versus.fx.rose, 3);
 assert.equal(versus.rows[0] > 0, true);
 assert.equal(versus.undo(), false); // undo disabled in Versus
+
+// 7. Center 4-wide coach & wall
+const cw = wall(16, rng(11), true);
+assert.equal((cw[15] & 903), 903); // 3 left + 3 right columns filled
+assert.equal((cw[15] & 120), 0); // center 4 columns open
+assert.equal(comboing(cw, 0, true), true);
+const cHint = advise({ mode: 'four', center: true, mirror: false, rows: Array(H).fill(0), hold: '', queue: ['I', 'O', 'T', 'L', 'J', 'S'], canHold: true, b2b: 0, garbage: 0, combo: 0 });
+assert.ok(cHint && cHint.cells.every(([x]) => x < 3 || x > 6)); // stays out of center 4-wide well while stacking
 
 console.log('tetrio ok');

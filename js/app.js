@@ -141,27 +141,42 @@ function watchStep(now) {
 
 // ---------- feedback: the board moves, flashes and names big clears ----------
 const push = { x: 0, y: 0 }, at = { x: 0, y: 0 }, calm = matchMedia('(prefers-reduced-motion: reduce)');
-let trail = null, rowsAt = -1e9, rowsGone = [], bits = [], spikeTotal = 0, spikeAt = -1e9;
+let trail = null, rowsAt = -1e9, rowsGone = [], bits = [], pops = [], ring = null, spikeTotal = 0, spikeAt = -1e9;
 function landed(was, floor, wasDanger) {
   const { cells, cleared, spin, p, empty, attack, cancelled, surge, broke, surged, chain, ko, rose, leveledUp } = game.fx, n = cleared.length, big = n && (spin || n === 4), fell = was.y - floor;
-  trail = { at: last, cells, fell, p }; push.y += 100 + Math.min(fell, 20) * 8 + n * 50; play('drop');
-  if (rose) { play('rise'); push.y -= 110 + rose * 22; }
+  trail = { at: last, cells, fell, p }; push.y += 115 + Math.min(fell, 20) * 9 + n * 55; play('drop');
+  if (rose) { play('rise'); push.y -= 125 + rose * 24; }
   if (game.danger && !wasDanger && !game.over) play('warn');
   if (n) {
     rowsAt = last; rowsGone = cleared;
     if (surge) play('surgeBlast');
     else if (empty) play('empty');
-    else play(big ? 'big' : 'clear', n, game.combo - 1);
+    else play(big ? 'big' : 'clear', n, game.combo - 1, game.b2b);
     if (broke && !surge) play('b2bBreak');
     if (surged && chain === 4) play('surge');
     if (cancelled) play('cancel');
     if (ko) play('ko');
     if (leveledUp) play('level');
     if (attack > 0) { spikeTotal = last - spikeAt < 1800 ? spikeTotal + attack : attack; spikeAt = last; }
-    if (!calm.matches) for (const y of cleared) for (let x = 0; x < 10; x++) for (let i = 0; i < (big || surge ? 3 : 1); i++) bits.push({ x: x + Math.random(), y: y + Math.random(), vx: (Math.random() - 0.5) * 9, vy: 2 + Math.random() * 7, at: last, c: surge ? '#ff9350' : big ? COLOR[p] : '#fff' });
+    if (!calm.matches) {
+      for (const y of cleared) for (let x = 0; x < 10; x++) for (let i = 0; i < (big || surge ? 3 : 2); i++) {
+        bits.push({ x: x + Math.random(), y: y + Math.random(), vx: (Math.random() - 0.5) * 11, vy: 2.5 + Math.random() * 8, at: last, c: surge ? '#ff6b35' : i === 0 ? '#fff' : LIGHT[p] });
+      }
+      if (surge || empty) ring = { at: last, c: surge ? '#ff6b35' : '#84d4fa', y: cleared[Math.floor(cleared.length / 2)] || 2 };
+      if (attack > 0 || ko) {
+        const cy = cleared[Math.floor(cleared.length / 2)] ?? 4;
+        pops.push({ at: last, y: cy + 0.5, text: ko ? 'KO!' : surge ? `SURGE +${attack}` : `+${attack}`, c: ko ? '#f6d03c' : surge ? '#ff6b35' : '#ffffff' });
+      }
+    }
     const name = ['', 'Single', 'Double', 'Triple', 'Quad'][n];
     const b2bText = surge ? `<i class="surge">Surge +${surge}</i>` : surged ? `<i class="surge">Surge x${chain}</i>` : game.b2b > 1 ? `<i>B2B x${game.b2b - 1}</i>` : '';
-    const extra = [b2bText, game.combo > 1 ? `<i>${game.combo - 1} combo</i>` : '', empty ? '<i>All clear</i>' : '', ko ? '<i>KO!</i>' : '', attack > 0 && (spikeTotal >= 4 || surge || game.lesson.id === 'versus') ? `<em>${spikeTotal} spike</em>` : ''].filter(Boolean);
+    const extra = [
+      b2bText,
+      game.combo > 1 ? `<i class="combo">${game.combo - 1} combo</i>` : '',
+      empty ? '<i class="pc">All clear</i>' : '',
+      ko ? '<i class="surge">KO!</i>' : '',
+      attack > 0 && (spikeTotal >= 4 || surge || game.lesson.id === 'versus') ? `<em>${spikeTotal} spike</em>` : '',
+    ].filter(Boolean);
     if (big || extra.length || n > 1) shout((spin ? `<span style="color:${LIGHT[p]}">${spin === 'mini' ? 'Mini ' : ''}${p}-spin</span>` : '') + `<b>${name}</b>` + extra.join(''));
   }
   if (game.over) play('over'); else if (game.done && !empty) play('done');
@@ -172,99 +187,227 @@ let swayAt = 0;
 function sway(now) {
   let t = Math.min(0.05, (now - swayAt) / 1000); swayAt = now;
   if (calm.matches) { push.x = push.y = 0; return; }
-  for (; t > 0; t -= 0.004) for (const k of ['x', 'y']) { const goal = k === 'x' ? onWall * 3 : 0, h = Math.min(t, 0.004); push[k] += ((goal - at[k]) * 900 - push[k] * 42) * h; at[k] += push[k] * h; }
+  for (; t > 0; t -= 0.004) for (const k of ['x', 'y']) { const goal = k === 'x' ? onWall * 3.5 : 0, h = Math.min(t, 0.004); push[k] += ((goal - at[k]) * 950 - push[k] * 40) * h; at[k] += push[k] * h; }
   const css = Math.abs(at.x) + Math.abs(at.y) < 0.05 ? '' : `translate(${at.x.toFixed(2)}px,${at.y.toFixed(2)}px)`; if (sway.css !== css) $('play').style.transform = sway.css = css;
 }
 
-// ---------- drawing ----------
-const COLOR = { G: '#6a6a6a', I: '#0f9bd7', J: '#2141c6', L: '#e35b02', O: '#e39f02', S: '#59b101', T: '#af298a', Z: '#d70f37' };
-const LIGHT = { I: '#58c4f0', J: '#7d95ff', L: '#ff9350', O: '#ffd257', S: '#9be04f', T: '#ee7dd6', Z: '#ff6b7f' };
-const board = $('board'), ctx = board.getContext('2d'), SEE = 23;
+// ---------- drawing: authentic TETR.IO mino skin, board chrome, ghost, beams, garbage bar ----------
+const COLOR = { G: '#7e8696', H: '#5a606e', I: '#42afe1', J: '#1165b5', L: '#f38927', O: '#f6d03c', S: '#51b84d', T: '#9739a2', Z: '#eb4f65' };
+const LIGHT = { G: '#aeb6c6', H: '#808796', I: '#84d4fa', J: '#4c99e6', L: '#ffb56b', O: '#fff099', S: '#8ee08b', T: '#d073db', Z: '#ff8e9e' };
+const DARK  = { G: '#4f5562', H: '#3a3f4a', I: '#21749f', J: '#093d75', L: '#ae540b', O: '#b89012', S: '#2a7a27', T: '#5f1b68', Z: '#a62035' };
+const board = $('board'), ctx = board.getContext('2d'), gbar = $('gbar'), gctx = gbar.getContext('2d'), SEE = 23;
 let size = 30, startAt = 0, wrongAt = -1e9;
 function resize() {
   const css = getComputedStyle(document.documentElement), v = (k) => parseFloat(css.getPropertyValue('--' + k));
   size = Math.max(16, Math.min(42, Math.floor((innerHeight - 2 * v('pad')) / SEE), Math.floor((innerWidth - v('nav') - 2 * v('side') - v('help') - v('gap') - 2 * v('pad')) / 10)));
   document.documentElement.style.setProperty('--cell', size + 'px'); const r = devicePixelRatio || 1;
   board.width = size * 10 * r; board.height = size * SEE * r; board.style.width = size * 10 + 'px'; board.style.height = size * SEE + 'px'; ctx.setTransform(r, 0, 0, r, 0, 0);
+  gbar.width = Math.round(10 * r); gbar.height = Math.round(size * 20 * r); gctx.setTransform(r, 0, 0, r, 0, 0);
 }
 addEventListener('resize', resize);
 const X = (x) => x * size, Y = (y) => (SEE - 1 - y) * size;
-// Flat blocks in the Jstris colours, with a thin light edge along the top of each piece
-function shape(cells, color) {
-  const has = new Set(cells.map((c) => c.join())), e = Math.max(2, Math.round(size / 10)); ctx.fillStyle = color; for (const [x, y] of cells) ctx.fillRect(X(x), Y(y), size, size);
-  ctx.fillStyle = '#ffffff30'; for (const [x, y] of cells) if (!has.has(x + ',' + (y + 1))) ctx.fillRect(X(x), Y(y), size, e);
+
+// TETR.IO beveled glossy-matte mino tile
+function mino(c, px, py, s, p, topLit = false) {
+  const b = Math.max(2, Math.round(s * 0.14));
+  c.fillStyle = COLOR[p]; c.fillRect(px, py, s, s);
+  // top bevel
+  c.fillStyle = LIGHT[p]; c.fillRect(px, py, s, b);
+  // bottom bevel
+  c.fillStyle = DARK[p]; c.fillRect(px, py + s - b, s, b);
+  // subtle side bevels
+  c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(px, py + b, Math.max(1, b - 1), s - b * 2);
+  c.fillStyle = 'rgba(0,0,0,0.2)'; c.fillRect(px + s - Math.max(1, b - 1), py + b, Math.max(1, b - 1), s - b * 2);
+  // glossy inner center sheen
+  c.fillStyle = 'rgba(255,255,255,0.09)'; c.fillRect(px + b, py + b, s - b * 2, Math.max(1, (s - b * 2) * 0.45));
+  // crisp dark micro-seam
+  c.strokeStyle = 'rgba(0,0,0,0.28)'; c.lineWidth = 1; c.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+  // exposed top surface rim light
+  if (topLit) { c.fillStyle = 'rgba(255,255,255,0.42)'; c.fillRect(px, py, s, Math.max(2, Math.round(s * 0.08))); }
+}
+function drawGhost(cells, p) {
+  const lw = Math.max(1.5, Math.round(size * 0.07));
+  for (const [x, y] of cells) {
+    const px = X(x), py = Y(y);
+    ctx.fillStyle = COLOR[p]; ctx.globalAlpha = 0.18; ctx.fillRect(px + 1, py + 1, size - 2, size - 2);
+    ctx.globalAlpha = 0.72; ctx.strokeStyle = LIGHT[p]; ctx.lineWidth = lw;
+    ctx.strokeRect(px + lw / 2 + 0.5, py + lw / 2 + 0.5, size - lw - 1, size - lw - 1);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawGarbageBar(now) {
+  const show = game.lesson.id === 'versus';
+  $('gwrap').hidden = !show;
+  if (!show) return;
+  const hAll = size * 20;
+  gctx.clearRect(0, 0, 10, hAll);
+  if (!game.incoming || !game.incoming.length) return;
+  let row = 0;
+  for (const g of game.incoming) {
+    const h = Math.min(g.lines, 20 - row); if (h <= 0) break;
+    const ready = g.at <= now, pulse = ready && !calm.matches ? 0.72 + 0.28 * Math.sin(now / 80) : 1;
+    const py = hAll - (row + h) * size, ph = h * size - 2;
+    gctx.globalAlpha = pulse;
+    gctx.fillStyle = ready ? '#ff243c' : '#f38927';
+    gctx.fillRect(1, py + 1, 7, ph);
+    gctx.fillStyle = ready ? '#ff9aa5' : '#ffd28e';
+    gctx.fillRect(1, py + 1, 2, ph);
+    row += h;
+  }
+  gctx.globalAlpha = 1;
 }
 function draw(now) {
   const w = size * 10, top = Y(19);
-  ctx.clearRect(0, 0, w, size * SEE); ctx.fillStyle = '#000'; ctx.fillRect(0, top, w, size * 20);
-  ctx.strokeStyle = '#15171d'; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.clearRect(0, 0, w, size * SEE);
+  ctx.fillStyle = 'rgba(5, 6, 9, 0.94)'; ctx.fillRect(0, top, w, size * 20);
+  // Subtle TETR.IO grid + corner crosshairs
+  ctx.strokeStyle = '#151822'; ctx.lineWidth = 1; ctx.beginPath();
   for (let x = 1; x < 10; x++) { ctx.moveTo(X(x) + 0.5, top); ctx.lineTo(X(x) + 0.5, size * SEE); }
   for (let y = 0; y < 20; y++) { ctx.moveTo(0, Y(y) + 0.5); ctx.lineTo(w, Y(y) + 0.5); } ctx.stroke();
-  // the stack
-  const groups = new Map();
-  for (let y = 0; y < SEE; y++) for (let x = 0; x < 10; x++) { const o = game.owner[y][x]; if (o === 'G') shape([[x, y]], COLOR.G); else if (o) { if (!groups.has(o)) groups.set(o, []); groups.get(o).push([x, y]); } }
-  if (game.over) ctx.globalAlpha = 0.4;
-  for (const [o, cells] of groups) shape(cells, COLOR[o[0]]);
+  ctx.fillStyle = '#252a3a';
+  for (let x = 1; x < 10; x++) for (let y = 1; y < 20; y++) ctx.fillRect(X(x) - 0.5, Y(y) - 0.5, 2, 2);
+  ctx.fillStyle = 'rgba(226, 231, 242, 0.14)'; ctx.fillRect(0, top, w, 1);
+
+  // Stack with top-surface rim light
+  if (game.over) ctx.globalAlpha = 0.42;
+  for (let y = 0; y < SEE; y++) for (let x = 0; x < 10; x++) {
+    const o = game.owner[y][x];
+    if (!o) continue;
+    const p = o === 'G' ? 'G' : o[0];
+    const above = y + 1 < SEE && game.owner[y + 1][x];
+    mino(ctx, X(x), Y(y), size, p, !above);
+  }
   ctx.globalAlpha = 1;
-  if (game.cur && !game.done) {
-    // landing shadow: see-through fill
-    ctx.globalAlpha = 0.5; ctx.fillStyle = COLOR[game.cur.p];
-    for (const [x, y] of cellsOf({ ...game.cur, y: game.ghostY })) ctx.fillRect(X(x), Y(y), size, size);
-    ctx.globalAlpha = 1;
+
+  // TETR.IO danger top-out X markers on next piece spawn zone
+  if (game.danger && game.live && game.q[1]) {
+    const nextCells = SHAPES[game.q[1]][0].map(([x, y]) => [x + 3, y + 19]);
+    ctx.strokeStyle = `rgba(255, 59, 78, ${(calm.matches ? 0.65 : 0.45 + 0.35 * Math.sin(now / 130)).toFixed(2)})`;
+    ctx.lineWidth = 2;
+    for (const [x, y] of nextCells) if (y < SEE) {
+      const px = X(x) + 5, py = Y(y) + 5, d = size - 10;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + d, py + d); ctx.moveTo(px + d, py); ctx.lineTo(px, py + d); ctx.stroke();
+    }
   }
-  // hard drop: a streak behind the piece, then a quick flash where it lands
+
+  // Ghost piece (TETR.IO hollow tinted outline)
+  if (game.cur && !game.done) drawGhost(cellsOf({ ...game.cur, y: game.ghostY }), game.cur.p);
+
+  // Hard drop beam tinted in piece color + white lock flash
   const since = trail ? now - trail.at : 1e9;
-  if (since < 160 && !calm.matches) {
-    const k = 1 - since / 160, tops = new Map(); for (const [x, y] of trail.cells) tops.set(x, Math.max(y, tops.get(x) ?? -1));
-    for (const [x, y] of tops) { const up = Math.min(trail.fell, 14) * size; if (!up) continue; const g = ctx.createLinearGradient(0, Y(y) - up, 0, Y(y)); g.addColorStop(0, '#ffffff00'); g.addColorStop(1, '#ffffff'); ctx.globalAlpha = 0.28 * k; ctx.fillStyle = g; ctx.fillRect(X(x), Y(y) - up, size, up); }
-    if (!game.fx.cleared.length) { ctx.globalAlpha = 0.5 * k; ctx.fillStyle = '#fff'; for (const [x, y] of trail.cells) ctx.fillRect(X(x), Y(y), size, size); } ctx.globalAlpha = 1;
-  }
-  if (now - rowsAt < 240) { const k = 1 - (now - rowsAt) / 240; ctx.globalAlpha = k; ctx.fillStyle = '#fff'; for (const y of rowsGone) { const h = size * k; ctx.fillRect(0, Y(y) + (size - h) / 2, w, h); } ctx.globalAlpha = 1; }
-  if (bits.length) { bits = bits.filter((b) => now - b.at < 550); for (const b of bits) { const t = (now - b.at) / 1000; ctx.globalAlpha = 1 - t / 0.55; ctx.fillStyle = b.c; ctx.fillRect((b.x + b.vx * t) * size, (SEE - (b.y + b.vy * t - 14 * t * t)) * size, size / 7, size / 7); } ctx.globalAlpha = 1; }
-  if (game.cur && !game.done) {
-    const cells = cellsOf(game.cur); shape(cells, COLOR[game.cur.p]);
-    if (lockAt) { ctx.globalAlpha = 0.45 * Math.max(0, 1 - (lockAt - now) / 500); ctx.fillStyle = '#000'; for (const [x, y] of cells) ctx.fillRect(X(x), Y(y), size, size); ctx.globalAlpha = 1; } // gets darker as it is about to lock
-  }
-  if (now - wrongAt < 450) { ctx.globalAlpha = 1 - (now - wrongAt) / 450; ctx.fillStyle = '#ff2338'; for (const [x, y] of game.wrong) ctx.fillRect(X(x), Y(y), size, size); ctx.globalAlpha = 1; }
-  // TETR.IO garbage queue bar on the left edge of the well (Versus)
-  if (game.incoming && game.incoming.length) {
-    const bw = Math.max(4, Math.round(size * 0.18)); let row = 0;
-    for (const g of game.incoming) {
-      const h = Math.min(g.lines, 20 - row); if (h <= 0) break;
-      const ready = g.at <= now, pulse = ready && !calm.matches ? 0.72 + 0.28 * Math.sin(now / 85) : 1;
-      ctx.globalAlpha = pulse; ctx.fillStyle = ready ? '#ff2a3c' : '#ff9350';
-      ctx.fillRect(2, Y(row + h - 1), bw, h * size - 1);
-      row += h;
+  if (since < 180 && !calm.matches) {
+    const k = 1 - since / 180, tops = new Map(); for (const [x, y] of trail.cells) tops.set(x, Math.max(y, tops.get(x) ?? -1));
+    for (const [x, y] of tops) {
+      const up = Math.min(trail.fell, 16) * size; if (!up) continue;
+      const g = ctx.createLinearGradient(0, Y(y) - up, 0, Y(y));
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(0.65, COLOR[trail.p]);
+      g.addColorStop(1, '#ffffff');
+      ctx.globalAlpha = 0.24 * k; ctx.fillStyle = g; ctx.fillRect(X(x), Y(y) - up, size, up);
+    }
+    if (!game.fx.cleared.length) {
+      ctx.globalAlpha = 0.55 * k; ctx.fillStyle = '#fff';
+      for (const [x, y] of trail.cells) ctx.fillRect(X(x), Y(y), size, size);
     }
     ctx.globalAlpha = 1;
   }
+
+  // Line clear flash bar
+  if (now - rowsAt < 230) {
+    const k = 1 - (now - rowsAt) / 230;
+    ctx.globalAlpha = k; ctx.fillStyle = '#fff';
+    for (const y of rowsGone) { const h = size * k; ctx.fillRect(0, Y(y) + (size - h) / 2, w, h); }
+    ctx.globalAlpha = 1;
+  }
+  // Surge / All Clear shockwave ring
+  if (ring) {
+    const t = (now - ring.at) / 420;
+    if (t >= 1) ring = null;
+    else {
+      ctx.save(); ctx.strokeStyle = ring.c; ctx.globalAlpha = (1 - t) * 0.7; ctx.lineWidth = Math.max(1, 5 * (1 - t));
+      ctx.beginPath(); ctx.arc(w / 2, Y(ring.y), t * w * 0.9, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
+  }
+  // Clear sparks
+  if (bits.length) {
+    bits = bits.filter((b) => now - b.at < 520);
+    for (const b of bits) {
+      const t = (now - b.at) / 1000;
+      ctx.globalAlpha = 1 - t / 0.52; ctx.fillStyle = b.c;
+      const px = (b.x + b.vx * t) * size, py = (SEE - (b.y + b.vy * t - 16 * t * t)) * size;
+      ctx.fillRect(px, py, Math.max(3, size / 6), Math.max(3, size / 6));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Active piece + lock-delay darkening
+  if (game.cur && !game.done) {
+    const cells = cellsOf(game.cur);
+    for (const [x, y] of cells) mino(ctx, X(x), Y(y), size, game.cur.p, false);
+    if (game.cur.spin) {
+      ctx.strokeStyle = '#fff'; ctx.globalAlpha = 0.55; ctx.lineWidth = 2;
+      for (const [x, y] of cells) ctx.strokeRect(X(x) + 1, Y(y) + 1, size - 2, size - 2);
+      ctx.globalAlpha = 1;
+    }
+    if (lockAt) {
+      ctx.globalAlpha = 0.45 * Math.max(0, 1 - (lockAt - now) / 500); ctx.fillStyle = '#000';
+      for (const [x, y] of cells) ctx.fillRect(X(x), Y(y), size, size);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // Wrong placement red flash (pattern modes)
+  if (now - wrongAt < 450) { ctx.globalAlpha = 1 - (now - wrongAt) / 450; ctx.fillStyle = '#ff243c'; for (const [x, y] of game.wrong) ctx.fillRect(X(x), Y(y), size, size); ctx.globalAlpha = 1; }
+
+  // Floating attack popups (+4, SURGE +6, KO!)
+  if (pops.length) {
+    pops = pops.filter((p) => now - p.at < 680);
+    ctx.save(); ctx.textAlign = 'center'; ctx.font = `700 ${Math.round(size * 0.72)}px "Bahnschrift Condensed", "Bahnschrift", sans-serif`;
+    for (const p of pops) {
+      const t = (now - p.at) / 680;
+      ctx.globalAlpha = Math.min(1, (1 - t) * 1.6);
+      const py = Y(p.y) - t * size * 1.8;
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText(p.text, w / 2, py);
+      ctx.fillStyle = p.c; ctx.fillText(p.text, w / 2, py);
+    }
+    ctx.restore();
+  }
+
   // TETR.IO lock delay progress bar along the bottom edge
   if (lockAt && game.live && game.cur) {
     const frac = Math.max(0, Math.min(1, (lockAt - now) / 500));
-    ctx.fillStyle = frac < 0.3 ? '#ff4d5e' : frac < 0.6 ? '#ffd257' : '#edeff4';
+    ctx.fillStyle = frac < 0.3 ? '#eb4f65' : frac < 0.6 ? '#f6d03c' : '#e2e7f2';
     ctx.fillRect(2, size * SEE - 4, (w - 4) * frac, 3);
   }
+
+  // Crisp TETR.IO white U-border (pulses red in danger)
   const dangerGlow = game.danger && game.live;
-  ctx.strokeStyle = dangerGlow ? (calm.matches ? '#ff3b4e' : `rgba(255,59,78,${(0.55 + 0.45 * Math.sin(now / 150)).toFixed(2)})`) : '#8f98ab';
+  ctx.strokeStyle = dangerGlow ? (calm.matches ? '#ff3b4e' : `rgba(255,59,78,${(0.55 + 0.45 * Math.sin(now / 140)).toFixed(2)})`) : '#e2e7f2';
   ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(1, top); ctx.lineTo(1, size * SEE - 1); ctx.lineTo(w - 1, size * SEE - 1); ctx.lineTo(w - 1, top); ctx.stroke();
+  drawGarbageBar(now);
 }
 // The helper: a small copy of the board on the side, with only the next move on it
 const guide = $('guide'), gtx = guide.getContext('2d');
 function drawGuide() {
-  const s = 40, w = s * 10, h = s * 20, fill = (x, y, c) => { gtx.fillStyle = c; gtx.fillRect(x * s, (19 - y) * s, s, s); };
+  const s = 40, w = s * 10, h = s * 20;
   if (guide.width !== w) { guide.width = w; guide.height = h; }
-  gtx.fillStyle = '#000'; gtx.fillRect(0, 0, w, h);
-  for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) if (game.owner[y][x]) fill(x, y, '#4b5263');
-  const m = shown(); if (m) for (const [x, y] of m.cells) fill(x, y, COLOR[m.p]);
-  gtx.strokeStyle = '#3a4152'; gtx.lineWidth = 4; gtx.strokeRect(2, 2, w - 4, h - 4);
+  gtx.fillStyle = '#06070a'; gtx.fillRect(0, 0, w, h);
+  gtx.strokeStyle = '#141720'; gtx.lineWidth = 1; gtx.beginPath();
+  for (let x = 1; x < 10; x++) { gtx.moveTo(x * s + 0.5, 0); gtx.lineTo(x * s + 0.5, h); }
+  for (let y = 1; y < 20; y++) { gtx.moveTo(0, y * s + 0.5); gtx.lineTo(w, y * s + 0.5); } gtx.stroke();
+  for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) if (game.owner[y][x]) { gtx.fillStyle = '#485063'; gtx.fillRect(x * s + 1, (19 - y) * s + 1, s - 2, s - 2); }
+  const m = shown(); if (m) for (const [x, y] of m.cells) mino(gtx, x * s, (19 - y) * s, s, m.p, false);
+  gtx.strokeStyle = '#3a4256'; gtx.lineWidth = 4; gtx.strokeRect(2, 2, w - 4, h - 4);
 }
 const shown = () => (opts.hints || game.reveal) && game.live && game.hint;
 function mini(cv, list, dim) {
-  const c = cv.getContext('2d'), s = 38; c.clearRect(0, 0, cv.width, cv.height); c.globalAlpha = dim ? 0.35 : 1;
+  const c = cv.getContext('2d'), s = 38; c.clearRect(0, 0, cv.width, cv.height);
   list.forEach((p, i) => {
     const cells = SHAPES[p][0], xs = cells.map((q) => q[0]), ys = cells.map((q) => q[1]), w = Math.max(...xs) - Math.min(...xs) + 1, h = Math.max(...ys) - Math.min(...ys) + 1;
-    for (const [x, y] of cells) { c.fillStyle = COLOR[p]; const l = (200 - w * s) / 2 + (x - Math.min(...xs)) * s, t = i * 116 + (116 - h * s) / 2 + (Math.max(...ys) - y) * s;
-      c.fillRect(l, t, s, s); }
+    for (const [x, y] of cells) {
+      const l = Math.round((200 - w * s) / 2 + (x - Math.min(...xs)) * s), t = Math.round(i * 116 + (116 - h * s) / 2 + (Math.max(...ys) - y) * s);
+      mino(c, l, t, s, dim ? 'H' : p, false);
+    }
   });
 }
 const clock = (ms) => { const t = ms / 1000, m = Math.floor(t / 60); return (m ? m + ':' + (t % 60).toFixed(2).padStart(5, '0') : t.toFixed(2)); };
@@ -320,8 +463,8 @@ function list() {
   }
 }
 function sides() {
-  const id = game.lesson.id, n = SIDES[id], el = $('sides'); el.hidden = !n; el.innerHTML = ''; if (!n) return;
-  for (const [v, name] of [['', 'Either'], ['normal', 'Normal'], ['mirror', 'Mirror']].slice(3 - n)) {
+  const id = game.lesson.id, list = SIDES[id], el = $('sides'); el.hidden = !list; el.innerHTML = ''; if (!list) return;
+  for (const [v, name] of list) {
     const b = document.createElement('button'); b.textContent = name; b.setAttribute('aria-pressed', game.side === v);
     b.onclick = () => { opts.sides[id] = v; store(); restart(); sides(); }; el.append(b);
   }
@@ -331,7 +474,7 @@ for (const [op, name] of FIND) {
   b.onclick = () => { b.blur(); stopWatch(); game.choose(op); panel(); }; $('found').append(b);
 }
 function restart() { stopWatch(); game.reset(); clean(); newPiece(); panel(); }
-function clean() { trail = null; bits = []; rowsAt = wrongAt = spikeAt = -1e9; spikeTotal = 0; shout(''); }
+function clean() { trail = null; bits = []; pops = []; ring = null; rowsAt = wrongAt = spikeAt = -1e9; spikeTotal = 0; shout(''); }
 function open(id) {
   const m = MODES.find((x) => x.id === id); opts.mode = id; store(); stopWatch();
   if (finders) { for (const w of finders.values()) w.terminate(); finders = null; }

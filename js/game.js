@@ -16,8 +16,13 @@ export class Game {
     Object.assign(this, { lesson: MODES.find((l) => l.id === modeId), start, opts, send: ask });
     this.coached = this.lesson.kind === 'pattern'; this.stack = this.lesson.kind === 'stack'; this.op = this.lesson.id === 'mech' ? opts.opener : this.lesson.id; this.finder = this.lesson.kind === 'find'; this.epoch = epoch; this.reset();
   }
-  // 'normal', 'mirror' or '' for either
-  get side() { const n = SIDES[this.lesson.id], v = (this.opts.sides || {})[this.lesson.id]; return !n ? '' : v || (n === 2 ? 'normal' : ''); }
+  // 'normal', 'mirror', 'center' or '' for either
+  get side() {
+    const list = SIDES[this.lesson.id];
+    if (!list) return '';
+    const v = (this.opts.sides || {})[this.lesson.id];
+    return list.some(([k]) => k === v) ? v : list[0][0];
+  }
   reset() {
     this.epoch++; this.deal = this.epoch;
     if (this.coached) {
@@ -26,7 +31,7 @@ export class Game {
       const b = starts.get(id); this.run = b.run; this.rows = b.run.rows; this.owner = b.owner; this.startHold = b.hold || '';
     } else {
       const id = this.lesson.id; this.startHold = '';
-      this.run = null; this.rows = id === 'dig' ? garbage(+this.start || 10, Math.random) : id === 'four' && this.start === 'combo' ? wall(16, Math.random) : Array(H).fill(0);
+      this.run = null; this.rows = id === 'dig' ? garbage(+this.start || 10, Math.random) : id === 'four' && this.start === 'combo' ? wall(16, Math.random, this.side === 'center') : Array(H).fill(0);
       this.runs = this.finder ? Object.fromEntries(FIND.map(([op]) => [op, newRun(opening(op), this.rows)])) : null; this.found = {}; this.pick = '';
       this.owner = this.rows.map((r) => Array.from({ length: 10 }, (_, x) => ((r >> x) & 1 ? 'G' : '')));
     }
@@ -48,7 +53,7 @@ export class Game {
       for (const [op, run] of Object.entries(this.runs)) if (run && !finished(run)) this.send({ type: 'find', epoch: this.epoch, op, run: slim(run), hold: this.hold, queue, canHold: this.canHold, rest });
       return;
     }
-    if (this.stack) { if (!this.over && !this.done) this.send({ type: 'stack', epoch: this.epoch, mode: this.lesson.id, mirror: this.side === 'mirror', rows: this.rows, hold: this.hold, queue: this.seen(), canHold: this.canHold, b2b: this.b2b, garbage: this.garbage, combo: this.lesson.id === 'four' && this.start === 'combo' ? this.combo + 1 : this.combo }); return; }
+    if (this.stack) { if (!this.over && !this.done) this.send({ type: 'stack', epoch: this.epoch, mode: this.lesson.id, mirror: this.side === 'mirror', center: this.side === 'center', rows: this.rows, hold: this.hold, queue: this.seen(), canHold: this.canHold, b2b: this.b2b, garbage: this.garbage, combo: this.lesson.id === 'four' && this.start === 'combo' ? this.combo + 1 : this.combo }); return; }
     if (!this.coached || this.off || !this.run) return;
     if (type === 'bag') { if (this.asked) return; this.asked = true; }
     this.send({ type, epoch: type === 'bag' ? this.deal : this.epoch, run: slim(this.run), hold: this.hold, queue: this.friendly ? (type === 'bag' || ART[this.op] ? this.q : this.q.slice(0, 13))  : this.seen(), canHold: this.canHold });
