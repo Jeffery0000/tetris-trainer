@@ -4,6 +4,7 @@ import { H, rng } from '../js/engine.js';
 import { Game } from '../js/game.js';
 import { BLITZ_MS, attackFor, vsScore, apmScore, blitzLevel, blitzGravity, blitzScore, isFinesseFault, cancelGarbage, popReadyGarbage, pushGarbage } from '../js/tetrio.js';
 import { wall, comboing, advise } from '../js/coach.js';
+import { sliceSkin, normalizeSoundName, parseAtlas } from '../js/assets.js';
 
 // 1. TETR.IO Season 2 base attack, multiplier combo, B2B chaining, Surge, and All Clear
 assert.equal(attackFor({ lines: 1, spin: '', b2b: 0, combo: 0 }).attack, 0);
@@ -109,5 +110,32 @@ assert.equal((cw[15] & 120), 0); // center 4 columns open
 assert.equal(comboing(cw, 0, true), true);
 const cHint = advise({ mode: 'four', center: true, mirror: false, rows: Array(H).fill(0), hold: '', queue: ['I', 'O', 'T', 'L', 'J', 'S'], canHold: true, b2b: 0, garbage: 0, combo: 0 });
 assert.ok(cHint && cHint.cells.every(([x]) => x < 3 || x > 6)); // stays out of center 4-wide well while stacking
+
+// 8. Local TETR.IO skin slicing and sound atlas parsing
+const s372 = sliceSkin({ width: 372, height: 30 });
+assert.equal(s372.Z.sx, 0);
+assert.equal(s372.L.sx, 31);
+assert.equal(s372.T.sx, 186);
+assert.equal(s372.Z.sw, 30);
+
+const sJstris = sliceSkin({ width: 270, height: 30 });
+assert.equal(sJstris.G.sx, 0);
+assert.equal(sJstris.Z.sx, 60);
+assert.equal(sJstris.T.sx, 240);
+
+const sGrid = sliceSkin({ width: 256, height: 256 });
+assert.equal(sGrid.Z.sx, 0);
+assert.equal(sGrid.I.sx, 192);
+assert.equal(sGrid.J.sy, 48);
+assert.equal(sGrid.T.sx, 48);
+
+assert.equal(normalizeSoundName('harddrop.ogg'), 'drop');
+assert.equal(normalizeSoundName('rotate.wav'), 'turn');
+assert.equal(normalizeSoundName('spin.ogg'), 'ready');
+assert.equal(normalizeSoundName('combo_12_power.ogg'), 'combo_12_power');
+assert.equal(normalizeSoundName('btb_break.ogg'), 'b2bBreak');
+const atlas = parseAtlas({ sprites: { harddrop: [1200, 350], combo_3: [5000, 400] } });
+assert.deepEqual(atlas.drop, [1.2, 0.35]);
+assert.deepEqual(atlas.combo_3, [5, 0.4]);
 
 console.log('tetrio ok');

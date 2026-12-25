@@ -1,0 +1,242 @@
+// Local-only asset storage (IndexedDB) for user-loaded TETR.IO skins (.png / .tpse)
+// and sound packs (.ogg / .mp3 / .wav / .json / .tpse). Files stay in the user's browser only.
+
+const DB = 'tetrisTrainerAssets', STORE = 'files';
+
+function openDb() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+}
+
+async function dbGet(key) {
+  const db = await openDb(); if (!db) return null;
+  return new Promise((resolve) => {
+    const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
+    req.onsuccess = () => resolve(req.result ?? null);
+    req.onerror = () => resolve(null);
+  });
+}
+
+async function dbSet(key, val) {
+  const db = await openDb(); if (!db) return false;
+  return new Promise((resolve) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(val, key);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => resolve(false);
+  });
+}
+
+async function dbDel(key) {
+  const db = await openDb(); if (!db) return;
+  return new Promise((resolve) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  });
+}
+
+// ---------- Skin slicing ----------
+// Auto-detects TETR.IO 372x30, 12-tile, Jstris 9-tile, 7-tile, and tetrio61 (256x256 / 512x512) sheets.
+const ORDER_TETRIO = ['Z', 'L', 'O', 'S', 'I', 'J', 'T', 'G', 'H'];
+const ORDER_JSTRIS = ['G', 'H', 'Z', 'L', 'O', 'S', 'I', 'J', 'T'];
+
+export function sliceSkin(img) {
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  if (!w || !h) return null;
+  const ratio = w / h, out = {};
+  const add = (p, sx, sy, sw, sh) => { out[p] = { img, sx, sy, sw, sh }; };
+
+  if (ratio > 11.2 && ratio < 13.5) {
+    // 372x30 (12 tiles with 1px spacing) or 12-tile seamless strip
+    const step = w / 12, tile = Math.min(h, Math.floor(step));
+    ORDER_TETRIO.forEach((p, i) => add(p, Math.round(i * step), 0, tile, tile));
+  } else if (ratio > 8.4 && ratio < 9.6) {
+    // Jstris 9-tile strip
+    const step = w / 9, tile = Math.min(h, Math.floor(step));
+    ORDER_JSTRIS.forEach((p, i) => add(p, Math.round(i * step), 0, tile, tile));
+  } else if (ratio > 6.5 && ratio < 7.6) {
+    // 7-tile strip (Z L O S I J T)
+    const step = w / 7, tile = Math.min(h, Math.floor(step));
+    ORDER_TETRIO.slice(0, 7).forEach((p, i) => add(p, Math.round(i * step), 0, tile, tile));
+  } else if (ratio > 0.9 && ratio < 2.2) {
+    // TETR.IO v6.1+ 256x256 / 512x512 / 512x256 grid: 5 cols x 2 rows of (w * 48 / 256) tiles
+    const tile = Math.round(w * 48 / 256);
+    const row0 = ['Z', 'L', 'O', 'S', 'I'];
+    const row1 = ['J', 'T', 'H', 'G', 'H'];
+    row0.forEach((p, i) => add(p, i * tile, 0, tile, tile));
+    row1.forEach((p, i) => { if (!out[p]) add(p, i * tile, tile, tile, tile); });
+  } else {
+    // Fallback: divide width into 7 equal tiles
+    const tile = Math.min(h, Math.floor(w / 7));
+    ORDER_TETRIO.slice(0, 7).forEach((p, i) => add(p, i * tile, 0, tile, tile));
+  }
+  return out;
+}
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = url;
+  });
+}
+
+function dataUrlToBuffer(url) {
+  const b64 = url.split(',')[1] || '';
+  const bin = atob(b64), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+
+// ---------- Sound name normalization ----------
+export function normalizeSoundName(filename) {
+  const base = filename.toLowerCase().replace(/\.[^.]+$/, '').replace(/[^a-z0-9_]/g, '');
+  const alias = {
+    move: 'move',
+    rotate: 'turn',
+    spin: 'ready',
+    hold: 'hold',
+    harddrop: 'drop',
+    softdrop: 'land',
+    floor: 'land',
+    clearline: 'clearline',
+    clearquad: 'clearquad',
+    clearspin: 'clearspin',
+    clearbtb: 'clearbtb',
+    btb_1: 'btb_1',
+    btb_2: 'btb_2',
+    btb_3: 'btb_3',
+    btb_break: 'b2bBreak',
+    combobreak: 'b2bBreak',
+    allclear: 'empty',
+    ko: 'ko',
+    topout: 'over',
+    gameover: 'over',
+    failure: 'over',
+    victory: 'done',
+    finish: 'done',
+    win: 'done',
+    hit: 'rise',
+    garbagerise: 'rise',
+    damage_small: 'rise',
+    damage_medium: 'rise',
+    damage_large: 'rise',
+    garbage_in_small: 'warn',
+    garbage_in_medium: 'warn',
+    garbage_in_large: 'warn',
+    warning: 'warn',
+    cancel: 'cancel',
+    offset: 'cancel',
+    levelup: 'level',
+    surge: 'surge',
+    b2b_surge: 'surge',
+  };
+  if (alias[base]) return alias[base];
+  if (/^combo_([1-9]|1[0-6])(_power)?$/.test(base)) return base;
+  return null;
+}
+
+// Parse a sound atlas (TETR.IO tetrio.json / tetrio.rsd / TPSE customSoundAtlas)
+export function parseAtlas(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw.sprites || raw.sprite || raw;
+  const out = {};
+  for (const [k, v] of Object.entries(src)) {
+    if (!Array.isArray(v) || v.length < 2) continue;
+    const key = normalizeSoundName(k);
+    if (key) out[key] = [Number(v[0]) / 1000, Number(v[1]) / 1000];
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+// ---------- Public API ----------
+export async function loadSavedAssets() {
+  const skinRec = await dbGet('skin');
+  const sfxRec = await dbGet('sfx');
+  let skin = null;
+  if (skinRec && skinRec.url) {
+    try { skin = sliceSkin(await loadImage(skinRec.url)); } catch { /* ignore broken saved image */ }
+  }
+  return {
+    skin,
+    skinName: skinRec ? skinRec.name : '',
+    sfx: sfxRec || null,
+  };
+}
+
+export async function saveSkinFromUrl(url, name) {
+  const img = await loadImage(url);
+  const skin = sliceSkin(img);
+  if (!skin) throw new Error('Could not read skin image');
+  await dbSet('skin', { url, name });
+  return { skin, name };
+}
+
+export async function importFiles(fileList) {
+  const files = [...fileList];
+  let skinResult = null, sfxResult = null;
+  const audioFiles = [], jsonFiles = [];
+
+  for (const f of files) {
+    const ext = f.name.toLowerCase().split('.').pop();
+    if (ext === 'tpse') {
+      const data = JSON.parse(await f.text());
+      if (data.skin && typeof data.skin === 'string') {
+        skinResult = await saveSkinFromUrl(data.skin, f.name);
+      }
+      const atlas = parseAtlas(data.customSoundAtlas);
+      if (atlas && typeof data.customSounds === 'string') {
+        const rec = { kind: 'sprite', name: f.name, buffer: dataUrlToBuffer(data.customSounds), atlas, count: Object.keys(atlas).length };
+        await dbSet('sfx', rec);
+        sfxResult = rec;
+      }
+    } else if (['png', 'webp', 'jpg', 'jpeg'].includes(ext)) {
+      const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+      skinResult = await saveSkinFromUrl(url, f.name);
+    } else if (['json', 'rsd'].includes(ext)) {
+      jsonFiles.push(f);
+    } else if (['ogg', 'opus', 'mp3', 'wav', 'm4a'].includes(ext)) {
+      audioFiles.push(f);
+    }
+  }
+
+  // Sprite audio + atlas JSON pair (e.g. tetrio.ogg + tetrio.json)
+  if (jsonFiles.length && audioFiles.length === 1) {
+    const atlas = parseAtlas(JSON.parse(await jsonFiles[0].text()));
+    if (atlas) {
+      const rec = { kind: 'sprite', name: audioFiles[0].name, buffer: await audioFiles[0].arrayBuffer(), atlas, count: Object.keys(atlas).length };
+      await dbSet('sfx', rec);
+      sfxResult = rec;
+    }
+  } else if (audioFiles.length) {
+    // Individual sound files (e.g. move.ogg, rotate.ogg, harddrop.ogg, combo_1.ogg ...)
+    const existing = await dbGet('sfx');
+    const map = existing && existing.kind === 'map' ? { ...existing.map } : {};
+    let matched = 0;
+    for (const f of audioFiles) {
+      const key = normalizeSoundName(f.name);
+      if (!key) continue;
+      map[key] = await f.arrayBuffer();
+      matched++;
+    }
+    if (matched > 0) {
+      const count = Object.keys(map).length;
+      const rec = { kind: 'map', name: `${count} sound${count === 1 ? '' : 's'}`, map, count };
+      await dbSet('sfx', rec);
+      sfxResult = rec;
+    }
+  }
+
+  return { skinResult, sfxResult };
+}
+
+export async function clearSkin() { await dbDel('skin'); }
+export async function clearSfx() { await dbDel('sfx'); }

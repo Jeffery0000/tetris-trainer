@@ -1,8 +1,9 @@
 import { SHAPES, cellsOf, fits } from './engine.js';
 import { Game, NEXT } from './game.js';
 import { MODES, SIDES, FIND } from './lessons.js';
-import { play, volume, wake } from './sound.js';
+import { play, volume, wake, loadCustomSfx, clearCustomSfx } from './sound.js';
 import { BLITZ_MS, blitzGravity, apmScore, vsScore } from './tetrio.js';
+import { loadSavedAssets, importFiles, clearSkin, clearSfx } from './assets.js';
 
 const $ = (id) => document.getElementById(id);
 const F = 1000 / 60;
@@ -151,7 +152,7 @@ function landed(was, floor, wasDanger) {
     rowsAt = last; rowsGone = cleared;
     if (surge) play('surgeBlast');
     else if (empty) play('empty');
-    else play(big ? 'big' : 'clear', n, game.combo - 1, game.b2b);
+    else play(big ? 'big' : 'clear', n, game.combo - 1, game.b2b, spin);
     if (broke && !surge) play('b2bBreak');
     if (surged && chain === 4) play('surge');
     if (cancelled) play('cancel');
@@ -191,10 +192,11 @@ function sway(now) {
   const css = Math.abs(at.x) + Math.abs(at.y) < 0.05 ? '' : `translate(${at.x.toFixed(2)}px,${at.y.toFixed(2)}px)`; if (sway.css !== css) $('play').style.transform = sway.css = css;
 }
 
-// ---------- drawing: authentic TETR.IO mino skin, board chrome, ghost, beams, garbage bar ----------
-const COLOR = { G: '#7e8696', H: '#5a606e', I: '#42afe1', J: '#1165b5', L: '#f38927', O: '#f6d03c', S: '#51b84d', T: '#9739a2', Z: '#eb4f65' };
-const LIGHT = { G: '#aeb6c6', H: '#808796', I: '#84d4fa', J: '#4c99e6', L: '#ffb56b', O: '#fff099', S: '#8ee08b', T: '#d073db', Z: '#ff8e9e' };
-const DARK  = { G: '#4f5562', H: '#3a3f4a', I: '#21749f', J: '#093d75', L: '#ae540b', O: '#b89012', S: '#2a7a27', T: '#5f1b68', Z: '#a62035' };
+// ---------- drawing: custom loaded TETR.IO skin or sleek connected flat-matte blocks ----------
+const COLOR = { G: '#828a98', H: '#5a606e', I: '#36b5e6', J: '#2659cc', L: '#ef7d22', O: '#f5cc2c', S: '#55b83b', T: '#a538a3', Z: '#e83e54' };
+const LIGHT = { G: '#b6becb', H: '#828996', I: '#7cd8fa', J: '#6694f2', L: '#ffb067', O: '#ffea85', S: '#8ee077', T: '#d678d4', Z: '#ff8090' };
+const DARK  = { G: '#545b68', H: '#3c414c', I: '#1e7ba1', J: '#15378a', L: '#b0510b', O: '#b58d0f', S: '#317a1f', T: '#6b1d69', Z: '#a61c2e' };
+let customSkin = null, skinLabel = '', sfxLabel = '';
 const board = $('board'), ctx = board.getContext('2d'), gbar = $('gbar'), gctx = gbar.getContext('2d'), SEE = 23;
 let size = 30, startAt = 0, wrongAt = -1e9;
 function resize() {
@@ -207,33 +209,52 @@ function resize() {
 addEventListener('resize', resize);
 const X = (x) => x * size, Y = (y) => (SEE - 1 - y) * size;
 
-// TETR.IO beveled glossy-matte mino tile
-function mino(c, px, py, s, p, topLit = false) {
-  const b = Math.max(2, Math.round(s * 0.14));
-  c.fillStyle = COLOR[p]; c.fillRect(px, py, s, s);
-  // top bevel
-  c.fillStyle = LIGHT[p]; c.fillRect(px, py, s, b);
-  // bottom bevel
-  c.fillStyle = DARK[p]; c.fillRect(px, py + s - b, s, b);
-  // subtle side bevels
-  c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(px, py + b, Math.max(1, b - 1), s - b * 2);
-  c.fillStyle = 'rgba(0,0,0,0.2)'; c.fillRect(px + s - Math.max(1, b - 1), py + b, Math.max(1, b - 1), s - b * 2);
-  // glossy inner center sheen
-  c.fillStyle = 'rgba(255,255,255,0.09)'; c.fillRect(px + b, py + b, s - b * 2, Math.max(1, (s - b * 2) * 0.45));
-  // crisp dark micro-seam
-  c.strokeStyle = 'rgba(0,0,0,0.28)'; c.lineWidth = 1; c.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
-  // exposed top surface rim light
-  if (topLit) { c.fillStyle = 'rgba(255,255,255,0.42)'; c.fillRect(px, py, s, Math.max(2, Math.round(s * 0.08))); }
+// Draw a connected group of cells (uses loaded TETR.IO skin if present, otherwise sleek flat-matte connected style)
+function drawGroup(c, cells, p, s, pxOf, pyOf, exposedTop = null) {
+  const tile = customSkin && (customSkin[p] || (p === 'H' && customSkin.G));
+  if (tile) {
+    for (const [x, y] of cells) {
+      const px = pxOf(x), py = pyOf(y);
+      c.drawImage(tile.img, tile.sx, tile.sy, tile.sw, tile.sh, px, py, s, s);
+      if (p === 'H' && !customSkin.H) { c.fillStyle = 'rgba(10,12,18,0.55)'; c.fillRect(px, py, s, s); }
+      if (exposedTop && exposedTop(x, y)) { c.fillStyle = 'rgba(255,255,255,0.28)'; c.fillRect(px, py, s, Math.max(2, Math.round(s * 0.07))); }
+    }
+    return;
+  }
+  const has = new Set(cells.map(([x, y]) => x + ',' + y));
+  const lip = Math.max(2, Math.round(s * 0.12)), topLip = Math.max(2, Math.round(s * 0.07));
+  for (const [x, y] of cells) {
+    const px = pxOf(x), py = pyOf(y);
+    c.fillStyle = COLOR[p]; c.fillRect(px, py, s, s);
+    // Smooth subtle matte vertical light
+    const g = c.createLinearGradient(0, py, 0, py + s);
+    g.addColorStop(0, 'rgba(255,255,255,0.08)');
+    g.addColorStop(1, 'rgba(0,0,0,0.09)');
+    c.fillStyle = g; c.fillRect(px, py, s, s);
+    // Only outer edges of the connected piece get lips/rims
+    if (!has.has(x + ',' + (y - 1))) { c.fillStyle = DARK[p]; c.fillRect(px, py + s - lip, s, lip); }
+    if (!has.has(x + ',' + (y + 1))) {
+      c.fillStyle = LIGHT[p]; c.fillRect(px, py, s, topLip);
+      if (exposedTop && exposedTop(x, y)) { c.fillStyle = 'rgba(255,255,255,0.34)'; c.fillRect(px, py, s, Math.max(1, topLip - 1)); }
+    }
+    if (!has.has((x - 1) + ',' + y)) { c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(px, py, 1, s); }
+    if (!has.has((x + 1) + ',' + y)) { c.fillStyle = 'rgba(0,0,0,0.22)'; c.fillRect(px + s - 1, py, 1, s); }
+  }
 }
 function drawGhost(cells, p) {
-  const lw = Math.max(1.5, Math.round(size * 0.07));
+  const has = new Set(cells.map(([x, y]) => x + ',' + y));
+  ctx.fillStyle = COLOR[p]; ctx.globalAlpha = 0.14;
+  for (const [x, y] of cells) ctx.fillRect(X(x), Y(y), size, size);
+  ctx.globalAlpha = 0.78; ctx.strokeStyle = LIGHT[p]; ctx.lineWidth = Math.max(1.5, Math.round(size * 0.07));
+  ctx.beginPath();
   for (const [x, y] of cells) {
     const px = X(x), py = Y(y);
-    ctx.fillStyle = COLOR[p]; ctx.globalAlpha = 0.18; ctx.fillRect(px + 1, py + 1, size - 2, size - 2);
-    ctx.globalAlpha = 0.72; ctx.strokeStyle = LIGHT[p]; ctx.lineWidth = lw;
-    ctx.strokeRect(px + lw / 2 + 0.5, py + lw / 2 + 0.5, size - lw - 1, size - lw - 1);
+    if (!has.has(x + ',' + (y + 1))) { ctx.moveTo(px, py + 1); ctx.lineTo(px + size, py + 1); }
+    if (!has.has(x + ',' + (y - 1))) { ctx.moveTo(px, py + size - 1); ctx.lineTo(px + size, py + size - 1); }
+    if (!has.has((x - 1) + ',' + y)) { ctx.moveTo(px + 1, py); ctx.lineTo(px + 1, py + size); }
+    if (!has.has((x + 1) + ',' + y)) { ctx.moveTo(px + size - 1, py); ctx.lineTo(px + size - 1, py + size); }
   }
-  ctx.globalAlpha = 1;
+  ctx.stroke(); ctx.globalAlpha = 1;
 }
 function drawGarbageBar(now) {
   const show = game.lesson.id === 'versus';
@@ -248,7 +269,7 @@ function drawGarbageBar(now) {
     const ready = g.at <= now, pulse = ready && !calm.matches ? 0.72 + 0.28 * Math.sin(now / 80) : 1;
     const py = hAll - (row + h) * size, ph = h * size - 2;
     gctx.globalAlpha = pulse;
-    gctx.fillStyle = ready ? '#ff243c' : '#f38927';
+    gctx.fillStyle = ready ? '#ff243c' : '#ef7d22';
     gctx.fillRect(1, py + 1, 7, ph);
     gctx.fillStyle = ready ? '#ff9aa5' : '#ffd28e';
     gctx.fillRect(1, py + 1, 2, ph);
@@ -268,15 +289,17 @@ function draw(now) {
   for (let x = 1; x < 10; x++) for (let y = 1; y < 20; y++) ctx.fillRect(X(x) - 0.5, Y(y) - 0.5, 2, 2);
   ctx.fillStyle = 'rgba(226, 231, 242, 0.14)'; ctx.fillRect(0, top, w, 1);
 
-  // Stack with top-surface rim light
-  if (game.over) ctx.globalAlpha = 0.42;
+  // Stack grouped by placed piece (so same-piece blocks connect cleanly)
+  const groups = new Map(), gCells = [];
   for (let y = 0; y < SEE; y++) for (let x = 0; x < 10; x++) {
     const o = game.owner[y][x];
-    if (!o) continue;
-    const p = o === 'G' ? 'G' : o[0];
-    const above = y + 1 < SEE && game.owner[y + 1][x];
-    mino(ctx, X(x), Y(y), size, p, !above);
+    if (o === 'G') gCells.push([x, y]);
+    else if (o) { if (!groups.has(o)) groups.set(o, []); groups.get(o).push([x, y]); }
   }
+  const exposed = (x, y) => !(y + 1 < SEE && game.owner[y + 1][x]);
+  if (game.over) ctx.globalAlpha = 0.42;
+  if (gCells.length) drawGroup(ctx, gCells, 'G', size, X, Y, exposed);
+  for (const [o, cells] of groups) drawGroup(ctx, cells, o[0], size, X, Y, exposed);
   ctx.globalAlpha = 1;
 
   // TETR.IO danger top-out X markers on next piece spawn zone
@@ -290,7 +313,7 @@ function draw(now) {
     }
   }
 
-  // Ghost piece (TETR.IO hollow tinted outline)
+  // Ghost piece (TETR.IO connected outline)
   if (game.cur && !game.done) drawGhost(cellsOf({ ...game.cur, y: game.ghostY }), game.cur.p);
 
   // Hard drop beam tinted in piece color + white lock flash
@@ -343,7 +366,7 @@ function draw(now) {
   // Active piece + lock-delay darkening
   if (game.cur && !game.done) {
     const cells = cellsOf(game.cur);
-    for (const [x, y] of cells) mino(ctx, X(x), Y(y), size, game.cur.p, false);
+    drawGroup(ctx, cells, game.cur.p, size, X, Y);
     if (game.cur.spin) {
       ctx.strokeStyle = '#fff'; ctx.globalAlpha = 0.55; ctx.lineWidth = 2;
       for (const [x, y] of cells) ctx.strokeRect(X(x) + 1, Y(y) + 1, size - 2, size - 2);
@@ -376,7 +399,7 @@ function draw(now) {
   // TETR.IO lock delay progress bar along the bottom edge
   if (lockAt && game.live && game.cur) {
     const frac = Math.max(0, Math.min(1, (lockAt - now) / 500));
-    ctx.fillStyle = frac < 0.3 ? '#eb4f65' : frac < 0.6 ? '#f6d03c' : '#e2e7f2';
+    ctx.fillStyle = frac < 0.3 ? '#e83e54' : frac < 0.6 ? '#f5cc2c' : '#e2e7f2';
     ctx.fillRect(2, size * SEE - 4, (w - 4) * frac, 3);
   }
 
@@ -396,18 +419,17 @@ function drawGuide() {
   for (let x = 1; x < 10; x++) { gtx.moveTo(x * s + 0.5, 0); gtx.lineTo(x * s + 0.5, h); }
   for (let y = 1; y < 20; y++) { gtx.moveTo(0, y * s + 0.5); gtx.lineTo(w, y * s + 0.5); } gtx.stroke();
   for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) if (game.owner[y][x]) { gtx.fillStyle = '#485063'; gtx.fillRect(x * s + 1, (19 - y) * s + 1, s - 2, s - 2); }
-  const m = shown(); if (m) for (const [x, y] of m.cells) mino(gtx, x * s, (19 - y) * s, s, m.p, false);
+  const m = shown(); if (m) drawGroup(gtx, m.cells, m.p, s, (x) => x * s, (y) => (19 - y) * s);
   gtx.strokeStyle = '#3a4256'; gtx.lineWidth = 4; gtx.strokeRect(2, 2, w - 4, h - 4);
 }
 const shown = () => (opts.hints || game.reveal) && game.live && game.hint;
 function mini(cv, list, dim) {
   const c = cv.getContext('2d'), s = 38; c.clearRect(0, 0, cv.width, cv.height);
   list.forEach((p, i) => {
-    const cells = SHAPES[p][0], xs = cells.map((q) => q[0]), ys = cells.map((q) => q[1]), w = Math.max(...xs) - Math.min(...xs) + 1, h = Math.max(...ys) - Math.min(...ys) + 1;
-    for (const [x, y] of cells) {
-      const l = Math.round((200 - w * s) / 2 + (x - Math.min(...xs)) * s), t = Math.round(i * 116 + (116 - h * s) / 2 + (Math.max(...ys) - y) * s);
-      mino(c, l, t, s, dim ? 'H' : p, false);
-    }
+    const cells = SHAPES[p][0], xs = cells.map((q) => q[0]), ys = cells.map((q) => q[1]);
+    const minX = Math.min(...xs), maxY = Math.max(...ys), w = Math.max(...xs) - minX + 1, h = maxY - Math.min(...ys) + 1;
+    const ox = Math.round((200 - w * s) / 2), oy = Math.round(i * 116 + (116 - h * s) / 2);
+    drawGroup(c, cells, dim ? 'H' : p, s, (x) => ox + (x - minX) * s, (y) => oy + (maxY - y) * s);
   });
 }
 const clock = (ms) => { const t = ms / 1000, m = Math.floor(t / 60); return (m ? m + ':' + (t % 60).toFixed(2).padStart(5, '0') : t.toFixed(2)); };
@@ -513,9 +535,47 @@ function settings() {
     const row = document.createElement('div'), b = document.createElement('button'); row.className = 'key'; b.type = 'button'; b.textContent = keyName(opts.keys[k]) || 'None'; row.append(KEYNAMES[k], b); ks.append(row);
     b.onclick = () => { b.textContent = 'Press a key'; const f = (e) => { e.preventDefault(); e.stopPropagation(); if (e.code !== 'Escape') { for (const o in opts.keys) if (opts.keys[o] === e.code) opts.keys[o] = ''; opts.keys[k] = e.code; store(); } settings(); }; b.addEventListener('keydown', f, { once: true }); };
   }
+  renderAssets();
+}
+function renderAssets(status = '') {
+  const box = $('assets'); box.innerHTML = '';
+  const h = document.createElement('h2'); h.textContent = 'Skin & sounds (saved on this device only)'; box.append(h);
+  const bar = document.createElement('div'); bar.className = 'bar';
+  const info = document.createElement('div'); info.className = 'info';
+  info.textContent = status || `Skin: ${skinLabel || 'Built-in'}  |  Sounds: ${sfxLabel || 'Built-in'}`;
+  const btns = document.createElement('div'); btns.className = 'btns';
+  const picker = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true, accept: '.png,.webp,.jpg,.jpeg,.ogg,.opus,.mp3,.wav,.m4a,.json,.rsd,.tpse' });
+  picker.onchange = async () => {
+    if (!picker.files.length) return;
+    try {
+      const { skinResult, sfxResult } = await importFiles(picker.files);
+      if (skinResult) { customSkin = skinResult.skin; skinLabel = skinResult.name; panel(); }
+      if (sfxResult) { loadCustomSfx(sfxResult); sfxLabel = sfxResult.name; wake(); }
+      renderAssets(!skinResult && !sfxResult ? 'No matching skin or TETR.IO sound files found' : '');
+    } catch { renderAssets('Could not read those files'); }
+  };
+  const loadBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Load files' });
+  loadBtn.onclick = () => picker.click();
+  btns.append(picker, loadBtn);
+  if (customSkin) {
+    const cs = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Clear skin' });
+    cs.onclick = async () => { await clearSkin(); customSkin = null; skinLabel = ''; panel(); renderAssets(); };
+    btns.append(cs);
+  }
+  if (sfxLabel) {
+    const cx = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Clear sounds' });
+    cx.onclick = async () => { await clearSfx(); clearCustomSfx(); sfxLabel = ''; renderAssets(); };
+    btns.append(cx);
+  }
+  bar.append(info, btns); box.append(bar);
 }
 $('defaults').onclick = () => { const { das, arr, dcd, sdf, cancelDas, gravity, guard, keys } = structuredClone(DEFAULTS); Object.assign(opts, { das, arr, dcd, sdf, cancelDas, gravity, guard, keys }); store(); settings(); };
 $('settings').addEventListener('close', panel);
+
+loadSavedAssets().then(({ skin, skinName, sfx }) => {
+  if (skin) { customSkin = skin; skinLabel = skinName; if (game) panel(); }
+  if (sfx) { loadCustomSfx(sfx); sfxLabel = sfx.name; }
+});
 
 if (location.hostname === "localhost") Object.defineProperty(globalThis, "game", { get: () => game }); // for testing
 resize(); open(MODES.some((l) => l.id === opts.mode) ? opts.mode : 'mech');
