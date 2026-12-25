@@ -1,29 +1,35 @@
 import { H, cellKey, spawn, cellsOf, fits, landing, rotate, shift, drop, lock, bagger } from './engine.js';
-import { advance, boardFor, slim } from './mech.js';
+import { advance, boardFor, slim, newRun, opening } from './mech.js';
+import { ART } from './openers.js';
 import { garbage, wall, grade } from './coach.js';
-import { MODES, STARTS } from './lessons.js';
+import { MODES, STARTS, SIDES, FIND } from './lessons.js';
 
 export const NEXT = 5;
 const starts = new Map(), POINTS = { Best: 100, Good: 80, OK: 50, Mistake: 0 };
+
+const finished = (run) => !!run.s.end || !run.s.op;
 
 // Rules of one game. Knows nothing about the screen or the keyboard.
 export class Game {
   constructor(modeId, start, opts, ask, epoch = 0) {
     Object.assign(this, { lesson: MODES.find((l) => l.id === modeId), start, opts, send: ask });
-    this.coached = this.lesson.kind === 'pattern'; this.stack = this.lesson.kind === 'stack'; this.op = this.lesson.id === 'mech' ? opts.opener : this.lesson.id; this.epoch = epoch; this.reset();
+    this.coached = this.lesson.kind === 'pattern'; this.stack = this.lesson.kind === 'stack'; this.op = this.lesson.id === 'mech' ? opts.opener : this.lesson.id; this.finder = this.lesson.kind === 'find'; this.epoch = epoch; this.reset();
   }
+  // 'normal', 'mirror' or '' for either
+  get side() { const n = SIDES[this.lesson.id], v = (this.opts.sides || {})[this.lesson.id]; return !n ? '' : v || (n === 2 ? 'normal' : ''); }
   reset() {
     this.epoch++; this.deal = this.epoch;
     if (this.coached) {
-      const id = this.start + this.op;
-      if (!starts.has(id)) starts.set(id, boardFor((STARTS.find((x) => x.id === this.start) || STARTS[0]).at, this.op));
+      const id = this.start + this.op + this.side;
+      if (!starts.has(id)) starts.set(id, boardFor((STARTS.find((x) => x.id === this.start) || STARTS[0]).at, this.op, this.side));
       const b = starts.get(id); this.run = b.run; this.rows = b.run.rows; this.owner = b.owner; this.startHold = b.hold || '';
     } else {
       const id = this.lesson.id; this.startHold = '';
       this.run = null; this.rows = id === 'dig' ? garbage(+this.start || 10, Math.random) : id === 'four' && this.start === 'combo' ? wall(16, Math.random) : Array(H).fill(0);
+      this.runs = this.finder ? Object.fromEntries(FIND.map(([op]) => [op, newRun(opening(op), this.rows)])) : null; this.found = {}; this.pick = '';
       this.owner = this.rows.map((r) => Array.from({ length: 10 }, (_, x) => ((r >> x) & 1 ? 'G' : '')));
     }
-    Object.assign(this, { q: [], all: [], hold: this.startHold, canHold: true, undoStack: [], hint: null, stuck: false, off: false, over: false, done: false, asked: false,
+    Object.assign(this, { q: [], all: [], hold: this.startHold, canHold: true, undoStack: [], hint: null, stuck: false, off: false, rerolls: 0, over: false, done: false, asked: false,
       pieces: 0, lines: 0, keys: 0, mistakes: 0, bags: 0, garbage: this.lesson.id === 'dig' ? +this.start || 10 : 0, combo: 0, bestCombo: 0, tspins: 0, grades: [], last: '', turn: { epoch: this.epoch, values: null }, waiting: new Map(), reveal: false, b2b: 0, label: '', time: 0, started: false });
     this.draw = bagger(Math.floor(Math.random() * 2147483000) + 1);
     if (this.friendly) this.ask('bag'); else { this.fill(); this.next(); this.ask('hint'); }
@@ -32,13 +38,27 @@ export class Game {
   fill(n = NEXT + 1) { while (this.q.length < n) { const p = this.draw(); this.q.push(p); this.all.push(p); } }
   // What a player can know: the pieces on screen, plus the last piece of a set once the other 6 are showing
   seen() { this.fill(); const known = (this.all.length - this.q.length + NEXT + 1) % 7 === 6 ? NEXT + 2 : NEXT + 1; this.fill(known); return this.q.slice(0, known); }
+  // Pieces of the current set that are still hidden
+  hidden(seen) { const n = this.all.length - this.q.length + seen; return n % 7 ? [...'IJLOSTZ'].filter((p) => !this.all.slice(n - (n % 7), n).includes(p)) : []; }
   ask(type) {
-    if (this.stack) { if (!this.over && !this.done) this.send({ type: 'stack', epoch: this.epoch, mode: this.lesson.id, rows: this.rows, hold: this.hold, queue: this.seen(), canHold: this.canHold, b2b: this.b2b, garbage: this.garbage, combo: this.lesson.id === 'four' && this.start === 'combo' ? this.combo + 1 : this.combo }); return; }
+    if (this.finder) {
+      if (this.over) return; const queue = this.seen(), rest = this.hidden(queue.length);
+      for (const [op, run] of Object.entries(this.runs)) if (run && !finished(run)) this.send({ type: 'find', epoch: this.epoch, op, run: slim(run), hold: this.hold, queue, canHold: this.canHold, rest });
+      return;
+    }
+    if (this.stack) { if (!this.over && !this.done) this.send({ type: 'stack', epoch: this.epoch, mode: this.lesson.id, mirror: this.side === 'mirror', rows: this.rows, hold: this.hold, queue: this.seen(), canHold: this.canHold, b2b: this.b2b, garbage: this.garbage, combo: this.lesson.id === 'four' && this.start === 'combo' ? this.combo + 1 : this.combo }); return; }
     if (!this.coached || this.off || !this.run) return;
     if (type === 'bag') { if (this.asked) return; this.asked = true; }
-    this.send({ type, epoch: type === 'bag' ? this.deal : this.epoch, run: slim(this.run), hold: this.hold, queue: this.friendly ? (type === 'bag' ? this.q : this.q.slice(0, 13))  : this.seen(), canHold: this.canHold });
+    this.send({ type, epoch: type === 'bag' ? this.deal : this.epoch, run: slim(this.run), hold: this.hold, queue: this.friendly ? (type === 'bag' || ART[this.op] ? this.q : this.q.slice(0, 13))  : this.seen(), canHold: this.canHold });
   }
+  // What the finder says about one opener: 'done', 'no', or a chance from 0 to 1 (null while it is still counting)
+  status(op) { const r = this.runs[op], f = this.found[op]; return r && finished(r) ? 'done' : !r || (f && !f.hint) ? 'no' : f ? f.chance : null; }
+  choose(op) { this.pick = this.pick === op ? '' : op; this.hint = (this.pick && this.found[op] && this.found[op].hint) || null; }
   receive(d) {
+    if (d.type === 'find') {
+      if (d.epoch !== this.epoch) return;
+      this.found[d.op] = { hint: d.hint, chance: d.chance ?? (d.hint && this.found[d.op] ? this.found[d.op].chance : null) }; if (d.op === this.pick) this.hint = d.hint; return;
+    }
     if (d.type === 'stack') {
       const v = d.hint && new Map(d.hint.values), w = this.waiting.get(d.epoch);
       if (w) { this.waiting.delete(d.epoch); this.score(v, w.key, w.n); }
@@ -47,12 +67,17 @@ export class Game {
     }
     if (d.type === 'bag') {
       if (d.epoch !== this.deal) return;
-      this.asked = false; this.q.push(...d.bag); if (!this.cur) this.next();
+      this.asked = false; this.q.push(...d.bag); this.all.push(...d.bag); if (!this.cur) this.next();
       this.epoch++; this.ask('hint'); return; // the old hint stays up until the better one arrives
     }
     if (d.epoch !== this.epoch) return;
     // a dead end only counts once the next bag is in
     if (!d.hint && this.asked) return;
+    // a legal but different move can spoil the pieces picked ahead: change the ones nobody has seen yet
+    if (this.friendly && ART[this.op] && !(d.hint && d.hint.ends) && !this.rerolls) {
+      const used = this.all.length - this.q.length, cut = Math.ceil((used + NEXT + 1) / 7) * 7 - used;
+      if (cut < this.q.length) { this.rerolls++; this.hint = d.hint; this.q.length = cut; this.all.length = used + cut; this.asked = false; this.ask('bag'); return; }
+    }
     this.hint = d.hint; this.stuck = !d.hint;
   }
   // Compare a move with the best one the coach found
@@ -63,7 +88,7 @@ export class Game {
   get accuracy() { const g = this.grades.filter((x) => x !== undefined); return g.length ? Math.round(g.reduce((a, b) => a + b, 0) / g.length) + '%' : '-'; }
   // Ask for whatever the current position needs
   sync() {
-    this.epoch++; this.hint = null; this.stuck = false; if (this.canHold || !this.turn) this.turn = { epoch: this.epoch, values: null };
+    this.epoch++; this.hint = null; this.stuck = false; this.rerolls = 0; if (this.canHold || !this.turn) this.turn = { epoch: this.epoch, values: null };
     if (this.friendly && !this.off && this.q.length <= NEXT + 4) this.ask('bag'); else if (!this.friendly || this.off) this.fill();
     if (this.q.length) this.ask('hint');
   }
@@ -79,8 +104,8 @@ export class Game {
   fall() { if (this.live && fits(this.rows, this.cur.p, this.cur.x, this.cur.y - 1, this.cur.r)) { this.cur = { ...this.cur, y: this.cur.y - 1, spin: '' }; return true; } return false; }
   get ghostY() { return landing(this.rows, this.cur); }
   save() {
-    const { rows, owner, q, hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last } = this;
-    this.undoStack.push({ rows, owner, q: q.slice(), hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last, grades: this.grades.slice(), count: this.all.length }); if (this.undoStack.length > 200) this.undoStack.shift();
+    const { rows, owner, runs, q, hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last } = this;
+    this.undoStack.push({ rows, owner, runs, q: q.slice(), hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last, grades: this.grades.slice(), all: this.friendly ? this.all.slice() : this.all, count: this.all.length }); if (this.undoStack.length > 200) this.undoStack.shift();
   }
   undo() {
     const u = this.lesson.id !== 'sprint' && this.undoStack.pop(); if (!u) return false;
@@ -110,6 +135,7 @@ export class Game {
     if (this.coached && !this.off && !run) this.off = true;
     if (run && run.finished) this.bags++;
     this.run = run;
+    if (this.finder) { this.runs = Object.fromEntries(Object.entries(this.runs).map(([op, r]) => [op, r && !finished(r) ? advance(r, p, cells, a.spin) : r])); }
     this.owner = this.owner.map((r) => r.slice()); for (const [x, y] of cells) this.owner[y][x] = p + '#' + this.pieces;
     this.owner = this.owner.filter((_, y) => !res.cleared.includes(y)); while (this.owner.length < H) this.owner.push(Array(10).fill(''));
     this.fx = { cells, cleared: res.cleared, spin: a.spin, p, empty: res.cleared.length > 0 && res.rows.every((r) => !r) };

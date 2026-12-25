@@ -1,12 +1,12 @@
 import { SHAPES, cellsOf, fits } from './engine.js';
 import { Game, NEXT } from './game.js';
-import { MODES } from './lessons.js';
+import { MODES, SIDES, FIND } from './lessons.js';
 import { play, volume, wake } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const F = 1000 / 60;
 const DEFAULTS = {
-  das: 10, arr: 0.9, dcd: 1, gravity: 'normal', v: 2, guard: true, volume: 0.4, hints: true, pb: 0, bests: {}, mode: 'mech',
+  das: 10, arr: 0.9, dcd: 1, gravity: 'normal', v: 2, guard: true, volume: 0.4, hints: true, pb: 0, bests: {}, sides: {}, mode: 'mech',
   keys: { left: 'ArrowLeft', right: 'ArrowRight', soft: 'ArrowDown', hard: 'Space', cw: 'ArrowUp', cw2: 'KeyX', ccw: 'KeyZ', r180: 'KeyA', hold: 'KeyC', hold2: 'ShiftLeft', undo: 'Backspace', restart: 'KeyR' },
 };
 const KEYNAMES = { left: 'Left', right: 'Right', soft: 'Soft drop', hard: 'Hard drop', cw: 'Turn right', cw2: 'Turn right (2nd)', ccw: 'Turn left', r180: 'Turn 180', hold: 'Hold', hold2: 'Hold (2nd)', undo: 'Undo', restart: 'Restart' };
@@ -23,7 +23,14 @@ for (const w of workers) {
   w.onmessage = (e) => { game.receive(e.data); panel(); };
   w.onerror = () => { $('tip').textContent = 'The helper could not load. Refresh the page.'; };
 }
-const ask = (d) => workers[d.type === 'bag' ? 1 : 0].postMessage(d);
+// The opener finder replays each opener many times, so each one gets its own thread while that mode is open
+let finders = null;
+function finder(op) {
+  finders ||= new Map();
+  if (!finders.has(op)) { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onmessage = workers[0].onmessage; w.onerror = workers[0].onerror; finders.set(op, w); }
+  return finders.get(op);
+}
+const ask = (d) => (d.type === 'find' ? finder(d.op) : workers[d.type === 'bag' ? 1 : 0]).postMessage(d);
 let game, epochBase = 0;
 
 // ---------- handling: times are exact, not rounded to screen frames ----------
@@ -221,21 +228,43 @@ function panel() {
   if (game.over) msg = `Topped out. ${key('restart')} to restart`;
   else if (game.done) msg = (game.coached ? 'Done!' : game.stack ? (game.lesson.id === 'dig' ? `Clear in ${game.pieces} pieces` : `${game.bestCombo} combo`) + (game.newPb ? ', new best' : '') : `${clock(game.time)}${game.newPb ? ', new best' : ''}`) + `. ${key('restart')} to go again`;
   else if (game.off) msg = `Off the pattern. ${key('undo')} to undo`;
-  else if (game.stuck && game.lesson.id !== 'mech') msg = `Not possible with these pieces. ${key('restart')} for new ones`;
+  else if (game.stuck && game.lesson.id !== 'mech') msg = `No longer possible. ${key('undo')} to undo, ${key('restart')} to restart`;
   else if (game.stuck) msg = `No good move left. ${key('undo')} to undo, ${key('restart')} to restart`;
   $('toast').textContent = msg;
-  $('coach').hidden = !game.coached && !game.stack;
+  $('coach').hidden = !game.coached && !game.stack && !game.finder;
+  for (const id of ['guide', 'watch', 'hide']) $(id).hidden = game.finder && !game.pick;
+  if (game.finder) list();
   const h = shown(), bad = game.last === 'Mistake' || game.last === 'OK';
   const grade = game.stack && !game.reveal ? game.last : ''; $('grade').textContent = $('grade').dataset.g = grade;
-  $('tip').textContent = [last - wrongAt < 900 ? 'Wrong spot, try again' : h && h.useHold ? 'Hold first' : h && h.spin && h.clears ? 'Spin it in' : '', grade && bad ? `${key('undo')} to redo` : ''].filter(Boolean).join('\n');
+  $('tip').textContent = game.finder && !h ? (FIND.every(([op]) => game.status(op) === 'no') ? `Nothing fits. ${key('restart')} for new pieces` : !game.pick ? 'Click one to see how to build it' : game.status(game.pick) === 'no' ? 'This one no longer fits' : '') : [last - wrongAt < 900 ? 'Wrong spot, try again' : h && h.useHold ? 'Hold first' : h && h.spin && h.clears ? 'Spin it in' : '', grade && bad ? `${key('undo')} to redo` : ''].filter(Boolean).join('\n');
+}
+// Opener finder: how likely each opener is with these pieces
+function list() {
+  for (const b of $('found').children) {
+    const op = b.dataset.op, s = game.status(op), f = game.found[op], pct = typeof s === 'number' ? Math.round(s * 20) * 5 : 0;
+    b.setAttribute('aria-pressed', op === game.pick); b.disabled = s === 'no' || s === 'done'; b.dataset.s = s === 'done' ? 'good' : typeof s !== 'number' ? s || 'wait' : pct >= 60 ? 'good' : pct >= 30 ? 'fair' : 'poor';
+    b.children[1].textContent = s === 'done' ? 'Done' : s === 'no' ? 'No' : s === null ? '...' : pct < 5 ? 'Under 5%' : Math.min(95, pct) + '%'; b.title = f && f.hint && f.hint.flip ? 'Mirror side' : '';
+  }
+}
+function sides() {
+  const id = game.lesson.id, n = SIDES[id], el = $('sides'); el.hidden = !n; el.innerHTML = ''; if (!n) return;
+  for (const [v, name] of [['', 'Either'], ['normal', 'Normal'], ['mirror', 'Mirror']].slice(3 - n)) {
+    const b = document.createElement('button'); b.textContent = name; b.setAttribute('aria-pressed', game.side === v);
+    b.onclick = () => { opts.sides[id] = v; store(); restart(); sides(); }; el.append(b);
+  }
+}
+for (const [op, name] of FIND) {
+  const b = document.createElement('button'), a = document.createElement('span'), c = document.createElement('b'); a.textContent = name; b.dataset.op = op; b.append(a, c);
+  b.onclick = () => { b.blur(); stopWatch(); game.choose(op); panel(); }; $('found').append(b);
 }
 function restart() { stopWatch(); game.reset(); clean(); newPiece(); panel(); }
 function clean() { trail = null; bits = []; rowsAt = wrongAt = -1e9; shout(''); }
 function open(id) {
   const m = MODES.find((x) => x.id === id); opts.mode = id; store(); stopWatch();
+  if (finders) { for (const w of finders.values()) w.terminate(); finders = null; }
   game = new Game(m.play || id, m.start || 'begin', opts, ask, epochBase += 1e6);
   document.documentElement.style.setProperty('--glow', COLOR[m.color]); clean(); newPiece(); for (const b of $('nav').querySelectorAll('[data-id]')) b.setAttribute('aria-current', b.dataset.id === id);
-  panel();
+  $('found').hidden = !game.finder; sides(); panel();
 }
 
 // ---------- menus ----------

@@ -9,9 +9,14 @@ export const MODES = [
   { id: 'sdpc', color: 'S', icon: '..... ..##. .##.. ..... #####', kind: 'pattern', group: 'Openers', name: 'SDPC' },
   { id: 'stick', color: 'T', icon: '..#.. ..#.. .###. ..#.. ..#..', kind: 'pattern', group: 'Openers', name: 'Stickspin' },
   { id: 'ndt', color: 'J', icon: '###.. ..#.. .##.. ..#.. #####', kind: 'pattern', group: 'Openers', name: 'New DT Cannon' },
+  { id: 'find', color: 'I', icon: '.##.. #..#. #..#. .##.. ....#', kind: 'find', group: 'Play', name: 'Opener finder' },
   { id: 'free', color: 'O', icon: '..... .##.. .##.. ..... .....', group: 'Play', name: 'Free play' },
   { id: 'sprint', color: 'L', icon: '#.... ##... ###.. ####. #####', group: 'Play', name: '40 lines' },
 ];
+// Modes with a left and a right version. Openers can also take whichever side fits the pieces
+export const SIDES = { ms2: 3, sdpc: 3, stick: 3, ndt: 3, six: 2, four: 2 };
+// What the opener finder looks for
+export const FIND = [['short', 'Mech Heart'], ['ms2', 'MS2'], ['sdpc', 'SDPC'], ['stick', 'Stickspin'], ['ndt', 'New DT Cannon']];
 const loop = (s) => !s.op;
 export const STARTS = [
   { id: 'begin', name: 'The beginning', at: (s) => s.op && !s.stage },

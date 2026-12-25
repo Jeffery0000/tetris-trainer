@@ -19,7 +19,8 @@ const SHORT = [
   { pl: { S: '81 82 72 73', O: '52 62 53 63', J: '02 03 04 14', Z: '12 13 23 24', I: '83 84 85 86', L: '95 96 97 87', T: '40 31 41 51' }, clr: { T: [0, 1] } },
 ];
 export const OPENERS = { short: { sets: SHORT, then: { u: false, h: 1, r: 12, d: 0, uneven: false } }, long: { sets: LONG, then: { u: false, h: 1, r: 14, d: 0, uneven: false } } };
-export const opening = (op) => (ART[op] ? { op, stage: 0, bag: 0, flip: false, from: '' } : { op, stage: 0, bag: 0 });
+// side: 'normal', 'mirror' or '' for whichever fits
+export const opening = (op, side = '') => (ART[op] ? { op, stage: 0, bag: 0, flip: side === 'mirror', side, from: '' } : { op, stage: 0, bag: 0 });
 export const lengthOf = (op) => (ART[op] || OPENERS[op]).sets.length;
 const parse = (s) => s.split(' ').map((c) => [+c[0], +c.slice(1)]);
 
@@ -134,7 +135,7 @@ const fresh = (s, frame) => expand(s, frame).map((A) => ({ A, B: null }));
 
 export function newRun(s, rows, ids) {
   ids = ids || rows.map((_, i) => i);
-  return { s, rows, ids, nextId: Math.max(...ids) + 1, cands: ART[s.op] && !s.stage ? [...fresh(s, ids), ...fresh({ ...s, flip: true }, ids)] : fresh(s, ids) };
+  return { s, rows, ids, nextId: Math.max(...ids) + 1, cands: ART[s.op] && !s.stage && !s.side ? [...fresh(s, ids), ...fresh({ ...s, flip: true }, ids)] : fresh(s, ids) };
 }
 
 // Gap-free spots for a piece in columns 9-10, given the two column heights
@@ -245,7 +246,7 @@ export function plan(run, hold, queue, canHold = true, { budget = 2500, keep = 1
     }
   };
   run.cands.forEach((c, i) => { if (found < keep) { nodes = 0; limit = best.n >= goal ? 150 : budget; dfs(run, c, 0, hold || '', [], i); } });
-  return best.line.length ? { ...best.line[0], line: best.line, sure: best.n >= goal && !best.blocked, phase: (best.line[0].c.A || {}).phase } : null;
+  return best.line.length ? { ...best.line[0], line: best.line, fits: best.n >= goal, ends: best.n > goal, sure: best.n >= goal && !best.blocked, phase: (best.line[0].c.A || {}).phase } : null;
 }
 const roll = (r) => r;
 const empty = (side) => !side.pl.length && !side.right.length;
@@ -268,8 +269,8 @@ export function advance(run, p, cells, spin) {
 }
 
 // Board at the start of a bag, for jumping straight into any lesson
-export function boardFor(target, op = 'short') {
-  let at = { run: newRun(opening(op), new Array(H).fill(0)), owner: new Array(H).fill(0).map(() => Array(10).fill('')) };
+export function boardFor(target, op = 'short', side = '') {
+  let at = { run: newRun(opening(op, side), new Array(H).fill(0)), owner: new Array(H).fill(0).map(() => Array(10).fill('')) };
   const finish = (st, rest, goal) => {
     if (!rest.length) return st.run.s.bag === goal ? st : null;
     for (const [n, p] of rest.entries()) {
@@ -294,13 +295,37 @@ export function boardFor(target, op = 'short') {
   return null;
 }
 
+const shuffle = (a, random) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const newBag = (random) => shuffle([...'IJLOSTZ'], random);
+// Pieces for the whole rest of a drawn opener, checked to work from here to the end
+function wholeOpener(run, hold, queue, canHold, random) {
+  const sets = lengthOf(run.s.op) - run.s.stage, stop = performance.now() + 2500; let bag = null;
+  if (queue.length) { const m = plan(run, hold, queue, canHold); if (!m || !m.fits) return null; } // the pieces already dealt can't work, so new ones won't help
+  do {
+    bag = []; while (queue.length + bag.length < sets * 7 + 6) bag.push(...newBag(random));
+    const m = plan(run, hold, queue.concat(bag), canHold, { budget: 400, keep: 1 }); if (m && m.ends) return bag;
+  } while (performance.now() < stop);
+  return null;
+}
+// One try at an opener with random pieces, seeing only what a player sees. rest = pieces still to come in this set
+export function trial(run, hold, queue, canHold, rest, random) {
+  let next = shuffle(rest.slice(), random), q = queue.slice(), h = hold, can = canHold;
+  for (let n = 0; n < 80; n++) {
+    if (run.s.end || !run.s.op) return true;
+    while (q.length < 6 || (q.length === 6 && next.length === 1)) { if (!next.length) next = newBag(random); q.push(next.shift()); }
+    const m = plan(run, h, q, can, { budget: 300, keep: 3 }); if (!m || !m.fits) return false;
+    if (m.useHold) { const c = q.shift(); if (h) q.unshift(h); h = c; can = false; continue; }
+    run = advance(run, m.p, m.cells, m.spin); if (!run) return false; q.shift(); can = true;
+  }
+  return false;
+}
+
 // Friendly pieces: a normal shuffled 7-bag, picked so the pattern can go on
 export function friendlyBag(run, hold, queue, canHold, random, tries = 20) {
+  if (ART[run.s.op] && !run.s.end) { const all = wholeOpener(run, hold, queue, canHold, random); if (all) return all; }
   let best = null, bestN = -1; const stop = performance.now() + 700;
   for (let t = 0; t < tries; t++) {
-    const bag = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
-    for (let i = 6; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
-    const m = plan(run, hold, queue.concat(bag), canHold, { budget: 400, keep: 5 }), n = m ? m.line.length + (m.sure ? 1 : 0) : 0;
+    const bag = newBag(random), m = plan(run, hold, queue.concat(bag), canHold, { budget: 400, keep: 5 }), n = m ? m.line.length + (m.sure ? 1 : 0) : 0;
     if (n > bestN) { best = bag; bestN = n; }
     if ((m && m.sure) || performance.now() > stop) break;
   }
@@ -310,6 +335,6 @@ export const slim = (run) => ({ ...run, cands: run.cands.map(({ A, B }) => ({ A,
 export function hint(run, hold, queue, canHold) {
   const m = plan(run, hold, queue, canHold); if (!m) return null;
   const A = m.c.A, rows = (cells) => cells.map(([x, id]) => [x, run.ids.indexOf(id)]);
-  return { p: m.p, useHold: m.useHold, cells: m.cells, path: m.path, spin: m.spin, clears: m.res.cleared.length, phase: A.phase,
+  return { p: m.p, useHold: m.useHold, cells: m.cells, path: m.path, spin: m.spin, clears: m.res.cleared.length, fits: m.fits, ends: m.ends, flip: !!A.s2.flip, phase: A.phase,
     rest: A.pl.map((q) => ({ p: q.p, cells: rows(q.cells) })).filter((q) => q.cells.every((c) => c[1] >= 0)) };
 }

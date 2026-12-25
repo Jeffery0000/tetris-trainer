@@ -1,5 +1,6 @@
 // Coach for free stacking: looks at the pieces you can see and ranks every place the current piece can go.
 import { H, SHAPES, reach, rotate, shift, drop, lock, cellsOf, cellKey, fits } from './engine.js';
+import { flipPiece } from './openers.js';
 
 // Fast version of reach() without key paths
 function spots(rows, p) {
@@ -121,8 +122,15 @@ function wellScore(rows) {
   }
   return v;
 }
+// The coach only knows one side, so for the other one it looks at the board in a mirror
+const flipRow = (r) => { let v = 0; for (let x = 0; x < 10; x++) if ((r >> x) & 1) v |= 512 >> x; return v; };
+function rankMirror(pos) {
+  const at = {}, can = (m) => (at[m.p] ||= reach(pos.rows, m.p)).has(m.k);
+  return rank({ ...pos, rows: pos.rows.map(flipRow), hold: flipPiece(pos.hold), queue: pos.queue.map(flipPiece) })
+    .map((m) => { const cells = m.cells.map(([x, y]) => [9 - x, y]); return { ...m, p: flipPiece(m.p), cells, k: cellKey(cells) }; }).filter(can);
+}
 export function advise(pos) {
-  const list = rank(pos), b = list[0]; if (!b) return null;
+  const list = pos.mirror ? rankMirror(pos) : rank(pos), b = list[0]; if (!b) return null;
   const hit = reach(pos.rows, b.p).get(b.k);
   return { p: b.p, useHold: b.useHold, cells: b.cells, spin: b.spin, clears: b.clears, path: hit ? hit.path : [], rest: [], values: list.map((m) => [m.p + m.k, m.v]), phase: pos.mode === 'four' && comboing(pos.rows, pos.combo || 0) ? 'combo' : pos.mode };
 }

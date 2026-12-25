@@ -1,8 +1,8 @@
 // Plays every mode through the page's own Game class: node test/modes.js dig 10 3
 import { Game } from '../js/game.js'; import { hint, friendlyBag } from '../js/mech.js'; import { advise } from '../js/coach.js';
-const [, , mode, start, games = 3, friendly = '1'] = process.argv, out = [];
+const [, , mode, start, games = 3, friendly = '1', side = ''] = process.argv, out = [];
 for (let i = 0; i < +games; i++) {
-  const inbox = [], g = new Game(mode, start, { friendly: friendly === '1', retry: true, opener: 'short' }, (d) => inbox.push(d)); let undos = 0, why = '';
+  const inbox = [], g = new Game(mode, start, { friendly: friendly === '1', retry: true, opener: 'short', sides: { [mode]: side } }, (d) => inbox.push(d)); let undos = 0, why = '';
   const serve = () => { while (inbox.length) { const d = inbox.shift(); g.receive(d.type === 'stack' ? { ...d, hint: advise(d) } : d.type === 'bag' ? { ...d, bag: friendlyBag(d.run, d.hold, d.queue, d.canHold, Math.random) } : { ...d, hint: hint(d.run, d.hold, d.queue, d.canHold) }); } };
   for (let n = 0; n < 160 && !g.done && !g.over; n++) {
     serve(); if (!g.hint) { why = g.stuck ? 'stuck' : 'NO HINT'; break; }

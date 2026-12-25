@@ -35,6 +35,10 @@ dl { padding: 0 12px 2px 0; text-align: right; font-family: var(--wide); } dt { 
 #grade { font: 700 14px/1 var(--wide); padding: 5px 8px; border-radius: 3px; color: #10131b; } #grade:empty { display: none; }
 #grade[data-g=Best] { background: #7ddc3a; } #grade[data-g=Good] { background: #58c4f0; } #grade[data-g=OK] { background: #ffd257; } #grade[data-g=Mistake] { background: #ff6b7f; }
 #guide { display: block; width: 100%; }
+#sides { display: flex; margin-bottom: 10px; background: var(--fill); border-radius: 4px; } #sides button { flex: 1; padding: 6px 2px; font-size: 14px; background: none; } #sides button[aria-pressed=true] { background: var(--ink); color: #10131b; }
+#found button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 3px; padding: 5px 10px; text-align: left; line-height: 1.2; } #found b { font-family: var(--wide); white-space: nowrap; color: var(--dim); }
+#found [data-s=good] b { color: #7ddc3a; } #found [data-s=fair] b { color: #ffd257; } #found [data-s=poor] b { color: #ff9350; } #found button:disabled { opacity: 0.45; cursor: default; } #found button[aria-pressed=true] { outline: 2px solid var(--ink); }
+#found:not([hidden]) ~ #tip { min-height: 34px; }
 #tip { min-height: 58px; padding-top: 10px; white-space: pre-line; font-weight: 600; line-height: 1.4; }
 .row { display: flex; gap: 8px; } #coach .row button { flex: 1; padding: 9px 4px; }
 
