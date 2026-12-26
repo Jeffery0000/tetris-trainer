@@ -6,6 +6,7 @@ Learn the Mech Heart opener and its infinite loop: https://jeffery0000.github.io
 - `js/tetrio.js` TETR.IO Season 2 attack, B2B Surge, Blitz, VS score, garbage, finesse
 - `js/mech.js` every Mech Heart bag and the coach
 - `js/bot.js` the Versus opponent, `js/ranks.js` its ranks with real TETRA LEAGUE averages
+- `js/match.js` how a match looks: countdown, KO, results
 - `js/game.js` rules of one game, `js/app.js` screen and keys, `js/sound.js` sounds
 - `python serve.py` runs it locally on port 8123. `node test/sim.js 10 46` and `node test/friendly.js begin 30 3` test the coach.
 

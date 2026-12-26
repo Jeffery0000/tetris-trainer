@@ -1,6 +1,7 @@
 import { SHAPES, cellsOf, fits } from './engine.js';
 import { Game, NEXT, WINS } from './game.js';
-import { RANKS, rankOf, playedLike } from './ranks.js';
+import { RANKS, playedLike } from './ranks.js';
+import * as show from './match.js';
 import { MODES, SIDES, FIND, FINDS } from './lessons.js';
 import { play, volume, wake, loadCustomSfx, clearCustomSfx } from './sound.js';
 import { BLITZ_MS, blitzGravity, apmScore, vsScore } from './tetrio.js';
@@ -49,6 +50,16 @@ function softDrop(dt) {
 }
 function update(now) {
   const dt = Math.max(0, now - last); last = now;
+  if (game.match) {
+    // settings open or the tab was away: the whole match waits
+    if ($('settings').open || dt > 1500) { startAt += dt; fallAt = now; game.bot.nextAt += game.bot.nextAt ? dt : 0; for (const g of [...game.incoming, ...game.bot.incoming]) g.at += dt; if (game.bot.fx) game.bot.fx.at += dt; show.pause(dt); return; }
+    if (!playing()) {
+      for (const k of ['left', 'right']) if (held.has(k)) side[k] += dt; // charge a move during the countdown
+      fallAt = now; const ev = show.step(now, game.match);
+      if (ev === 'go') { game.started = true; startAt = now; arrLeft = 0; } else if (ev === 'next') { restart(); return; } else if (ev === 'end') results();
+      if (ev !== 'go') return;
+    }
+  }
   if (held.has('soft') && !watching) softDrop(dt); // soft drop goes before sideways movement
   if (dir && game.live) {
     const das = opts.das * F, arr = opts.arr * F, before = side[dir];
@@ -62,11 +73,11 @@ function update(now) {
   onWall = dir && game.live && side[dir] >= opts.das * F && !fits(game.rows, game.cur.p, game.cur.x + (dir === 'left' ? -1 : 1), game.cur.y, game.cur.r) ? (dir === 'left' ? -1 : 1) : 0;
   if (game.started && !game.done && !game.over) game.time = Math.max(0, now - startAt);
   gravity(now);
-  if (game.ended && !game.match.winner && now - game.endedAt > 2500 && !$('settings').open) { restart(); return; }
   const ev = !$('settings').open ? game.tick(now) : null;
   if (ev) {
     if (ev.warned) play('warn');
-    if (ev.won) { play('ko'); play('done'); roundOver(); }
+    if (ev.sent && !ev.won) show.shoot(foeSpot(), mySpot(), ev.sent, false, game.match.rank.color, now);
+    if (ev.won) { play('ko'); roundOver(); }
     if (ev.blitzDone) {
       const b = opts.bests.blitz;
       game.newPb = !b || game.scoreVal > b;
@@ -75,6 +86,7 @@ function update(now) {
     }
   }
 }
+const playing = () => !game.match || show.phaseName() === 'play';
 function step(dx) { const ok = game.move(dx); if (ok) { play('move'); touched(); if (held.has('soft') && !opts.sdf) game.soft(); } return ok; }
 const speed = () => (['sprint', 'blitz', 'versus'].includes(game.lesson.id) ? 'normal' : opts.gravity);
 const gravityMs = () => (game.lesson.id === 'blitz' ? blitzGravity(game.level) : speed() === 'slow' ? 2000 : 833);
@@ -99,9 +111,15 @@ function place() {
   panel();
 }
 function roundOver() {
-  held.clear(); const i = RANKS.indexOf(game.match.rank);
+  held.clear(); dir = ''; side.left = side.right = 0; const i = RANKS.indexOf(game.match.rank), mine = game.ended === 'bot';
   if (game.match.winner === 'you' && i >= (opts.bests.league ?? -1)) { opts.bests.league = i; store(); }
-  panel();
+  const el = mine ? board : foe, r = el.getBoundingClientRect(), s = mine ? size : foeSize, top = mine ? SEE : 20, x0 = mine ? 0 : 10, cells = [], owner = mine ? game.owner : game.bot.owner;
+  for (let y = 0; y < top; y++) for (let x = 0; x < 10; x++) if (owner[y][x]) cells.push({ x: r.left + x0 + x * s, y: r.top + (top - 1 - y) * s, p: owner[y][x][0] });
+  show.ko(game.ended, game.match, cells, s, last); panel();
+}
+function results() {
+  const next = () => restart(), again = () => { game.match = null; restart(); show.intro(game.match, last); panel(); };
+  show.results(game.match, { next, again, key: keyName(opts.keys.restart), picker: ranks });
 }
 function act(k) {
   if (k === 'left' || k === 'right') { step(k === 'left' ? -1 : 1); return; }
@@ -121,7 +139,17 @@ addEventListener('keydown', (e) => {
   const k = actionFor(e.code); if (!k || e.ctrlKey || e.metaKey) return;
   wake(); e.preventDefault(); if (e.repeat || down.has(e.code)) return; down.add(e.code);
   const now = Math.max(last, e.timeStamp); update(now);
-  if (k === 'restart') { restart(); return; }
+  if (k === 'restart') {
+    // R during a round starts the match over; during a KO it skips ahead
+    if (game.match && show.phaseName() === 'ko') { show.skip(); return; }
+    if (game.match && show.phaseName() !== 'results') game.match = null;
+    restart(); return;
+  }
+  if (!playing()) {
+    if (show.phaseName() === 'wait') { show.intro(game.match, now); panel(); }
+    if ((k === 'left' || k === 'right') && ['wait', 'intro'].includes(show.phaseName())) { held.add(k); dir = k; side[k] = 0; }
+    return;
+  }
   if (k === 'undo') { goBack(); return; }
   if (watching) return;
   if (!game.started && game.cur) { game.started = true; startAt = now; fallAt = now; }
@@ -156,6 +184,7 @@ function watchStep(now) {
 const push = { x: 0, y: 0 }, at = { x: 0, y: 0 }, calm = matchMedia('(prefers-reduced-motion: reduce)');
 let trail = null, rowsAt = -1e9, rowsGone = [], bits = [], pops = [], ring = null, spikeTotal = 0, spikeAt = -1e9;
 function landed(was, floor, wasDanger) {
+  if (game.match && game.fx.sent && !game.ended) show.shoot(mySpot(), foeSpot(), game.fx.sent, true, '', last);
   const { cells, cleared, spin, p, empty, attack, cancelled, surge, broke, surged, chain, rose, leveledUp } = game.fx, n = cleared.length, big = n && (spin || n === 4), fell = was.y - floor;
   trail = { at: last, cells, fell, p }; push.y += 115 + Math.min(fell, 20) * 9 + n * 55; play('drop');
   if (rose) { play('rise'); push.y -= 125 + rose * 24; }
@@ -190,7 +219,7 @@ function landed(was, floor, wasDanger) {
     ].filter(Boolean);
     if (big || extra.length || n > 1) shout((spin ? `<span style="color:${LIGHT[p]}">${spin === 'mini' ? 'Mini ' : ''}${p}-spin</span>` : '') + `<b>${name}</b>` + extra.join(''));
   }
-  if (game.over) play('over'); else if (game.done && !empty) play('done');
+  if (game.over) play(game.match ? 'ko' : 'over'); else if (game.done && !empty) play('done');
 }
 function shout(html) { const el = $('shout'); el.innerHTML = html; el.classList.remove('go'); void el.offsetWidth; if (html) el.classList.add('go'); }
 // A stiff spring, so the board gives a little and settles in about a fifth of a second
@@ -208,10 +237,14 @@ const LIGHT = { G: '#aeb6c4', H: '#7c8290', I: '#6ee0b6', J: '#8c7be0', L: '#e89
 const DARK  = { G: '#515764', H: '#383c47', I: '#217d5b', J: '#392a78', L: '#854620', O: '#85701f', S: '#5d821f', T: '#73296c', Z: '#822026' };
 let customSkin = null, skinLabel = '', sfxLabel = '';
 const board = $('board'), ctx = board.getContext('2d'), gbar = $('gbar'), gctx = gbar.getContext('2d'), SEE = 23;
-let size = 30, startAt = 0, wrongAt = -1e9;
+let size = 30, foeSize = 30, startAt = 0, wrongAt = -1e9;
 function resize() {
   const css = getComputedStyle(document.documentElement), v = (k) => parseFloat(css.getPropertyValue('--' + k));
-  size = Math.max(16, Math.min(42, Math.floor((innerHeight - 2 * v('pad')) / SEE), Math.floor((innerWidth - v('nav') - 2 * v('side') - v('help') - v('gap') - 2 * v('pad')) / 10)));
+  const most = Math.min(42, Math.floor((innerHeight - 2 * v('pad')) / SEE));
+  if (game && game.match) { // room for two boards; the bot's shrinks a little on narrow windows
+    const room = innerWidth - v('nav') - 3 * v('side') - v('gap') - 2 * v('pad') - 24;
+    size = Math.min(most, Math.floor(room / 20)); foeSize = size; if (size < 27) { size = Math.max(16, Math.min(most, Math.floor(room / 17.5))); foeSize = Math.floor(size * 0.75); }
+  } else size = Math.max(16, Math.min(most, Math.floor((innerWidth - v('nav') - 2 * v('side') - v('help') - v('gap') - 2 * v('pad')) / 10)));
   document.documentElement.style.setProperty('--cell', size + 'px'); const r = devicePixelRatio || 1;
   board.width = size * 10 * r; board.height = size * SEE * r; board.style.width = size * 10 + 'px'; board.style.height = size * SEE + 'px'; ctx.setTransform(r, 0, 0, r, 0, 0);
   gbar.width = Math.round(10 * r); gbar.height = Math.round(size * 20 * r); gctx.setTransform(r, 0, 0, r, 0, 0);
@@ -254,6 +287,7 @@ function drawGhost(cells, p) {
   for (const [x, y] of cells) ctx.strokeRect(X(x) + 1, Y(y) + 1, size - 2, size - 2);
   ctx.globalAlpha = 1;
 }
+const idle = () => game.match && (!playing() || !game.started);
 function drawGarbageBar(now) {
   const show = game.lesson.id === 'versus';
   $('gwrap').hidden = !show;
@@ -296,8 +330,9 @@ function draw(now) {
   }
   const exposed = (x, y) => !(y + 1 < SEE && game.owner[y + 1][x]);
   if (game.over) ctx.globalAlpha = 0.42;
-  if (gCells.length) drawGroup(ctx, gCells, 'G', size, X, Y, exposed);
-  for (const [o, cells] of groups) drawGroup(ctx, cells, o[0], size, X, Y, exposed);
+  const gone = game.match && show.blown('you'); // blown up by a KO
+  if (gCells.length && !gone) drawGroup(ctx, gCells, 'G', size, X, Y, exposed);
+  if (!gone) for (const [o, cells] of groups) drawGroup(ctx, cells, o[0], size, X, Y, exposed);
   ctx.globalAlpha = 1;
 
   // TETR.IO danger top-out X markers on next piece spawn zone
@@ -312,7 +347,7 @@ function draw(now) {
   }
 
   // Ghost piece (TETR.IO connected outline)
-  if (game.cur && !game.done) drawGhost(cellsOf({ ...game.cur, y: game.ghostY }), game.cur.p);
+  if (game.cur && !game.done && !idle()) drawGhost(cellsOf({ ...game.cur, y: game.ghostY }), game.cur.p);
 
   // Hard drop beam tinted in piece color + white lock flash
   const since = trail ? now - trail.at : 1e9;
@@ -362,7 +397,7 @@ function draw(now) {
   }
 
   // Active piece + lock-delay darkening
-  if (game.cur && !game.done) {
+  if (game.cur && !game.done && !idle()) {
     const cells = cellsOf(game.cur);
     drawGroup(ctx, cells, game.cur.p, size, X, Y);
     if (game.cur.spin) {
@@ -443,7 +478,7 @@ function stats() {
     : id === 'four' ? [['Combo', Math.max(0, game.combo - 1)], ['Score', game.accuracy], pps]
     : id === 'sprint' ? [['Lines left', Math.max(0, 40 - game.lines)], ['Faults', game.faults], pps, ['Time', clock(game.time)]]
     : id === 'blitz' ? [['Score', game.scoreVal.toLocaleString()], ['Level', game.level], ['Time', clock(Math.max(0, BLITZ_MS - game.time))], pps]
-    : id === 'versus' ? [['Playing like', like(vsScore(game.attack, game.garbageCleared, game.time))], ['Time', clock(game.time)]]
+    : id === 'versus' ? [['Playing like', like(vsScore(game.attack, game.garbageCleared, game.time))], apm, pps, vs]
     : id === 'free' ? [['Lines', game.lines], apm, pps]
     : [['Lines', game.lines], pps];
   const html = list.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join(''); if (stats.html !== html) $('stats').innerHTML = stats.html = html;
@@ -452,10 +487,7 @@ function panel() {
   mini($('hold'), game.hold ? [game.hold] : [], !game.canHold); mini($('next'), game.q.slice(1, NEXT + 1));
   let msg = ''; const key = (k) => keyName(opts.keys[k]);
   if (game.over || game.ended) {
-    if (game.ended) {
-      const { rank, you, bot, winner } = game.match, won = game.ended === 'you', up = RANKS[RANKS.indexOf(rank) + 1];
-      msg = winner ? `You ${won ? 'beat' : 'lost to'} ${rank.name}, ${you} - ${bot}. ${key('restart')} ${won && up ? `for ${up.name}` : won ? 'to play again' : 'for a rematch'}` : `Round ${won ? 'won' : 'lost'}, ${you} - ${bot}`;
-    } else msg = `Topped out. ${key('restart')} to restart`;
+    msg = game.ended ? '' : `Topped out. ${key('restart')} to restart`;
   } else if (game.done) {
     const id = game.lesson.id;
     const kpp = game.pieces ? (game.keys / game.pieces).toFixed(2) : '0.00';
@@ -467,6 +499,7 @@ function panel() {
   else if (game.off) msg = `Off the pattern. ${key('undo')} to undo`;
   else if (game.stuck && game.lesson.id !== 'mech') msg = `No longer possible. ${key('undo')} to undo, ${key('restart')} to restart`;
   else if (game.stuck) msg = `No good move left. ${key('undo')} to undo, ${key('restart')} to restart`;
+  if (game.match) msg = show.phaseName() === 'wait' ? 'Press any game key to start' : '';
   $('toast').textContent = msg;
   $('coach').hidden = !game.coached && !game.stack && !game.finder;
   for (const id of ['guide', 'watch', 'hide']) $(id).hidden = game.finder && !game.pick;
@@ -501,46 +534,61 @@ for (const [op, name] of FIND) {
 }
 // ---------- Versus: the bot's side ----------
 const foe = $('foe'), ftx = foe.getContext('2d');
-for (const r of RANKS) {
-  const b = document.createElement('button'); b.textContent = r.name; b.dataset.rank = r.id; b.style.setProperty('--me', r.color); b.title = `Average ${r.name} player: ${r.apm} APM, ${r.pps} pieces a second, ${r.vs} VS`;
-  b.onclick = () => { b.blur(); if (opts.league === r.id && !game.match.winner) return; opts.league = r.id; store(); game.match = null; restart(); }; $('league').append(b);
+function ranks(el) {
+  el.innerHTML = '';
+  for (const r of RANKS) {
+    const b = document.createElement('button'); b.textContent = r.name; b.dataset.rank = r.id; b.style.setProperty('--me', r.color); b.title = `Average ${r.name} player: ${r.apm} APM, ${r.pps} pieces a second, ${r.vs} VS`;
+    b.onclick = () => { b.blur(); if (opts.league === r.id && !game.match.winner) return; opts.league = r.id; store(); game.match = null; restart(); };
+    b.setAttribute('aria-pressed', r === game.match.rank); b.classList.toggle('beat', RANKS.indexOf(r) <= (opts.bests.league ?? -1)); el.append(b);
+  }
 }
 function rival() {
-  const m = game.match; $('rival').hidden = !m; if (!m) return;
+  const m = game.match; $('rival').hidden = $('me').hidden = !m; if (!m) return;
   $('rival').style.setProperty('--rank', m.rank.color); $('badge').innerHTML = `${m.rank.name}<small>bot</small>`;
-  $('score').innerHTML = ['you', 'bot'].map((k) => `<span class="${k}">${Array.from({ length: WINS }, (_, i) => `<i${i < m[k] ? ' class="won"' : ''}></i>`).join('')}</span>`).join(''); $('score').title = `You ${m.you}, bot ${m.bot}`;
-  for (const b of $('league').children) { b.setAttribute('aria-pressed', b.dataset.rank === m.rank.id); b.classList.toggle('beat', RANKS.findIndex((r) => r.id === b.dataset.rank) <= (opts.bests.league ?? -1)); }
+  for (const [id, k] of [['mypips', 'you'], ['botpips', 'bot']]) { $(id).innerHTML = Array.from({ length: WINS }, (_, i) => `<i${i < m[k] ? ' class="won"' : ''}></i>`).join(''); $(id).title = `${m[k]} of ${WINS} rounds`; }
+  const id = m.rank.id + (opts.bests.league ?? ''); if (rival.id !== id) { rival.id = id; ranks($('league')); }
 }
+// Where garbage flies from and to: the middle of each stack
+const mySpot = () => { const r = board.getBoundingClientRect(); return [r.left + size * 5, r.bottom - size * 5]; };
+const foeSpot = () => { const r = foe.getBoundingClientRect(); return [r.left + 10 + foeSize * 5, r.bottom - foeSize * 5]; };
 function drawRival(now) {
   const b = game.bot; if (!b) return;
-  const r = devicePixelRatio || 1, s = Math.floor(Math.min(($('league').clientWidth - 6) / 10, size * 0.62)), w = s * 10, h = s * 21;
-  if (foe.width !== Math.round((w + 6) * r) || foe.height !== Math.round(h * r)) { foe.width = Math.round((w + 6) * r); foe.height = Math.round(h * r); foe.style.width = w + 6 + 'px'; foe.style.height = h + 'px'; }
-  ftx.setTransform(r, 0, 0, r, 0, 0); ftx.clearRect(0, 0, w + 6, h); ftx.fillStyle = '#06070a'; ftx.fillRect(6, s, w, h - s);
-  ftx.strokeStyle = '#141720'; ftx.lineWidth = 1; ftx.beginPath(); for (let x = 1; x < 10; x++) { ftx.moveTo(6 + x * s + 0.5, s); ftx.lineTo(6 + x * s + 0.5, h); } ftx.stroke();
-  ftx.globalAlpha = b.over ? 0.35 : 1;
-  for (let y = 0; y < 21; y++) for (let x = 0; x < 10; x++) { const o = b.owner[y][x]; if (o) drawGroup(ftx, [[x, y]], o[0], s, (v) => 6 + v * s, (v) => h - (v + 1) * s); }
-  ftx.globalAlpha = 1;
-  let up = 0; for (const g of b.incoming) { const n = Math.min(g.lines, 20 - up); if (n <= 0) break; ftx.fillStyle = g.at <= now ? '#ff243c' : '#ef7d22'; ftx.fillRect(0, h - (up + n) * s + 1, 4, n * s - 1); up += n; }
-  ftx.strokeStyle = game.match.rank.color; ftx.lineWidth = 2; ftx.beginPath(); ftx.moveTo(6, s); ftx.lineTo(6, h - 1); ftx.lineTo(w + 5, h - 1); ftx.lineTo(w + 5, s); ftx.stroke();
+  const r = devicePixelRatio || 1, s = foeSize, w = s * 10, h = s * 20, W = w + 10, px = (x) => 10 + x * s, py = (y) => h - (y + 1) * s;
+  if (foe.width !== Math.round(W * r) || foe.height !== Math.round(h * r)) { foe.width = Math.round(W * r); foe.height = Math.round(h * r); foe.style.width = W + 'px'; foe.style.height = h + 'px'; }
+  ftx.setTransform(r, 0, 0, r, 0, 0); ftx.clearRect(0, 0, W, h); ftx.fillStyle = 'rgba(5, 6, 9, 0.94)'; ftx.fillRect(0, 0, W, h);
+  ftx.strokeStyle = '#151822'; ftx.lineWidth = 1; ftx.beginPath(); for (let x = 1; x < 10; x++) { ftx.moveTo(px(x) + 0.5, 0); ftx.lineTo(px(x) + 0.5, h); } for (let y = 1; y < 20; y++) { ftx.moveTo(10, y * s + 0.5); ftx.lineTo(W, y * s + 0.5); } ftx.stroke();
+  if (!show.blown('bot')) for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) { const o = b.owner[y][x]; if (o) drawGroup(ftx, [[x, y]], o[0], s, px, py, (_, v) => !b.owner[v + 1][x]); }
   const f = b.fx, age = f ? now - f.at : 1e9;
-  if (age < 900 && f.attack > 1) {
-    const text = (f.empty ? 'All clear' : (f.spin ? f.p + '-spin ' : '') + ['', 'Single', 'Double', 'Triple', 'Quad'][f.n]) + ' +' + f.attack;
-    ftx.globalAlpha = Math.min(1, (900 - age) / 300); ftx.font = `700 ${Math.round(s * 1.15)}px "Bahnschrift Condensed", "Bahnschrift", sans-serif`; ftx.textAlign = 'center'; ftx.lineWidth = 4; ftx.strokeStyle = 'rgba(0,0,0,0.9)'; ftx.strokeText(text, 6 + w / 2, s * 4); ftx.fillStyle = '#fff'; ftx.fillText(text, 6 + w / 2, s * 4); ftx.globalAlpha = 1;
+  if (age < 150) { ftx.globalAlpha = 0.5 * (1 - age / 150); ftx.fillStyle = '#fff'; for (const [x, y] of f.cells) ftx.fillRect(px(x), py(y), s, s); if (f.n) ftx.fillRect(10, 0, w, h); ftx.globalAlpha = 1; }
+  // its piece slides over to where it is going to drop, like a player's would
+  if (playing() && game.started && b.nextAt && !b.over && !game.ended) {
+    const done = 1 - (b.nextAt - now) / b.gap, m = b.move, ready = m && done > 0.25, cells = ready ? m.cells : SHAPES[b.q[0]][0], xs = cells.map((c) => c[0]), ys = cells.map((c) => c[1]), k = ready ? Math.min(1, (done - 0.25) / 0.5) : 1;
+    const dx = ready ? Math.round((3 - Math.min(...xs)) * (1 - k)) : 3, up = 18 - Math.min(...ys), p = ready ? m.p : b.q[0];
+    if (ready && k === 1) { ftx.globalAlpha = 0.2; ftx.fillStyle = LIGHT[p]; for (const [x, y] of cells) ftx.fillRect(px(x), py(y), s, s); ftx.globalAlpha = 1; }
+    drawGroup(ftx, cells.map(([x, y]) => [x + dx, y + up]), p, s, px, py);
   }
-  const t = game.time, row = (name, you, bot, d) => `<tr><th>${name}</th><td${you > bot && t > 5000 ? ' class="ahead"' : ''}>${you.toFixed(d)}</td><td>${bot.toFixed(d)}</td></tr>`, rate = (p) => (t > 0 ? p / t * 1000 : 0);
-  const html = '<tr><th></th><th>You</th><th>Bot</th></tr>' + row('APM', apmScore(game.attack, t), apmScore(b.attack, t), 0) + row('Pieces / sec', rate(game.pieces), rate(b.pieces), 2) + row('VS', vsScore(game.attack, game.garbageCleared, t), vsScore(b.attack, b.garbageCleared, t), 0);
-  if (drawRival.html !== html) $('duel').innerHTML = drawRival.html = html;
+  let up = 0; for (const g of b.incoming) { const n = Math.min(g.lines, 20 - up); if (n <= 0) break; ftx.fillStyle = g.at <= now ? '#ff243c' : '#ef7d22'; ftx.fillRect(2, h - (up + n) * s + 1, 6, n * s - 2); up += n; }
+  const danger = b.owner.slice(16).some((o) => o.some(Boolean)) && !game.ended;
+  ftx.strokeStyle = danger ? `rgba(255,59,78,${calm.matches ? 1 : (0.55 + 0.45 * Math.sin(now / 140)).toFixed(2)})` : game.match.rank.color; ftx.lineWidth = 2; ftx.beginPath(); ftx.moveTo(1, 0); ftx.lineTo(1, h - 1); ftx.lineTo(W - 1, h - 1); ftx.lineTo(W - 1, 0); ftx.moveTo(10, 0); ftx.lineTo(10, h); ftx.stroke();
+  if (age < 900 && f.attack > 1 && !game.ended) {
+    const text = (f.empty ? 'All clear' : (f.spin ? f.p + '-spin ' : '') + ['', 'Single', 'Double', 'Triple', 'Quad'][f.n]) + ' +' + f.attack;
+    ftx.globalAlpha = Math.min(1, (900 - age) / 300); ftx.font = `700 ${Math.round(s * 1.05)}px "Bahnschrift Condensed", "Bahnschrift", sans-serif`; ftx.textAlign = 'center'; ftx.lineWidth = 5; ftx.strokeStyle = 'rgba(0,0,0,0.9)'; ftx.strokeText(text, 10 + w / 2, s * 5); ftx.fillStyle = '#fff'; ftx.fillText(text, 10 + w / 2, s * 5); ftx.globalAlpha = 1;
+  }
+  if (drawRival.hold !== b.hold) { drawRival.hold = b.hold; mini($('foehold'), b.hold ? [b.hold] : []); }
+  const t = game.time, html = [['APM', apmScore(b.attack, t).toFixed(1)], ['Pieces / sec', (t > 0 ? b.pieces / t * 1000 : 0).toFixed(2)], ['VS', vsScore(b.attack, b.garbageCleared, t).toFixed(0)], ['Time', clock(t)]].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  if (drawRival.html !== html) $('foestats').innerHTML = drawRival.html = html;
 }
 function restart() {
   if (game.match && game.match.winner === 'you') { const up = RANKS[RANKS.indexOf(game.match.rank) + 1]; if (up && opts.league === game.match.rank.id) { opts.league = up.id; store(); } }
-  stopWatch(); game.reset(); clean(); newPiece(); panel(); }
+  const going = game.match && !(game.match.winner === '' && !game.match.log.length); // a new round or the next match starts by itself, a freshly picked rank waits for you
+  stopWatch(); game.reset(); clean(); newPiece(); if (game.match) { held.clear(); dir = ''; if (going) show.intro(game.match, last); else show.wait(last); } panel(); }
 function clean() { trail = null; bits = []; pops = []; ring = null; rowsAt = wrongAt = spikeAt = -1e9; spikeTotal = 0; shout(''); }
 function open(id) {
   const m = MODES.find((x) => x.id === id); opts.mode = id; store(); stopWatch();
   if (finders) { for (const w of finders.values()) w.terminate(); finders = null; }
   game = new Game(m.play || id, m.start || 'begin', opts, ask, epochBase += 1e6);
   document.documentElement.style.setProperty('--glow', COLOR[m.color]); clean(); newPiece(); for (const b of $('nav').querySelectorAll('[data-id]')) b.setAttribute('aria-current', b.dataset.id === id);
-  $('found').hidden = !game.finder; sides(); panel();
+  $('found').hidden = !game.finder; if (game.match) show.wait(last); else show.clear(); resize(); sides(); panel();
 }
 
 // ---------- menus ----------
@@ -627,6 +675,7 @@ loadSavedAssets().then(({ skin, skinName, sfx }) => {
 });
 
 if (location.hostname === "localhost") Object.defineProperty(globalThis, "game", { get: () => game }); // for testing
-resize(); open(MODES.some((l) => l.id === opts.mode) ? opts.mode : 'mech');
+show.setup({ calm, drawBlock: (c, p, s, x, y) => drawGroup(c, [[0, 0]], p, s, () => x, () => y) });
+open(MODES.some((l) => l.id === opts.mode) ? opts.mode : 'mech');
 last = performance.now();
-(function frame() { const now = Math.max(last, performance.now()); update(now); watchStep(now); sway(now); draw(now); drawRival(now); drawGuide(); stats(); requestAnimationFrame(frame); })();
+(function frame() { const now = Math.max(last, performance.now()); update(now); watchStep(now); sway(now); draw(now); drawRival(now); show.draw(now); drawGuide(); stats(); requestAnimationFrame(frame); })();

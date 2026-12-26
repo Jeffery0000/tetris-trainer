@@ -64,7 +64,7 @@ export function think(pos, skill, random = Math.random, w = W) {
 export class Bot {
   constructor(rank, random = Math.random) {
     this.rank = rank; this.random = random; this.draw = bagger(Math.floor(random() * 2147483000) + 1);
-    Object.assign(this, { rows: Array(H).fill(0), owner: Array.from({ length: H }, () => Array(10).fill('')), hold: '', q: [], b2b: 0, combo: 0, incoming: [], over: false, pieces: 0, attack: 0, garbageCleared: 0, lines: 0, move: null, ready: false, turn: 0, nextAt: 0, fx: null });
+    Object.assign(this, { rows: Array(H).fill(0), owner: Array.from({ length: H }, () => Array(10).fill('')), hold: '', q: [], b2b: 0, combo: 0, incoming: [], over: false, pieces: 0, attack: 0, garbageCleared: 0, lines: 0, move: null, ready: false, turn: 0, nextAt: 0, gap: 1000, fx: null });
     this.fill();
   }
   fill() { while (this.q.length < 6) this.q.push(this.draw()); }
@@ -76,7 +76,7 @@ export class Bot {
     return { ...k, slip: Math.min(0.6, k.slip * Math.min(2.5, Math.max(0.2, a ** 3))), lazy: k.lazy * Math.min(3, d ** 2) };
   }
   // Time until its next piece lands; people don't place at an even beat
-  wait() { return (1000 / this.rank.pps) * (0.65 + this.random() * 0.7); }
+  wait() { return (this.gap = (1000 / this.rank.pps) * (0.65 + this.random() * 0.7)); }
   hit(lines, now) { this.incoming.push({ lines, at: now + GARBAGE_MS, col: Math.floor(this.random() * 10) }); }
   // Puts its chosen move on the board. Returns the attack that gets through to you
   place(now) {
@@ -96,7 +96,7 @@ export class Bot {
       const masks = popReadyGarbage(this.incoming, now, this.random, 0);
       if (masks.length) { const up = pushGarbage(this.rows, this.owner, masks); this.rows = up.rows; this.owner = up.owner; if (up.topped) this.over = true; }
     }
-    this.fx = { at: now, n, p: m.p, spin: m.spin, attack: a.attack, empty };
+    this.fx = { at: now, cells: n ? [] : m.cells, n, p: m.p, spin: m.spin, attack: a.attack, empty };
     const s = spawn(this.q[0]); if (!fits(this.rows, s.p, s.x, s.y, 0)) this.over = true;
     this.nextAt = Math.max(now - 100, this.nextAt) + this.wait();
     return sent;

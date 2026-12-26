@@ -11,16 +11,17 @@
 <nav id="nav"></nav>
 <main>
   <div id="play">
-    <section class="side left"><div class="box"><h2>Hold</h2><canvas id="hold" width="200" height="116"></canvas></div><div id="shout" aria-live="polite"></div><dl id="stats"></dl></section>
+    <section class="side left"><div id="me" hidden><b>You</b><span id="mypips" class="pips"></span></div><div class="box"><h2>Hold</h2><canvas id="hold" width="200" height="116"></canvas></div><div id="shout" aria-live="polite"></div><dl id="stats"></dl></section>
     <div id="gwrap" hidden><canvas id="gbar" width="14" height="600"></canvas></div>
-    <section class="well"><canvas id="board"></canvas><div id="toast" role="status"></div></section>
+    <section class="well"><canvas id="board"></canvas><div id="toast" role="status"></div><div id="count1" aria-hidden="true"></div></section>
     <section class="side right"><div class="box"><h2>Next</h2><canvas id="next" width="200" height="580"></canvas></div></section>
   </div>
   <section id="rival" hidden>
-    <div class="top"><b id="badge"></b><span id="score"></span></div>
-    <canvas id="foe" aria-label="The bot's board"></canvas>
-    <table id="duel"></table>
-    <div id="league" role="group" aria-label="Bot rank"></div>
+    <div class="field">
+      <div class="head"><div class="top"><b id="badge"></b><span id="botpips" class="pips"></span></div><div id="league" class="ranks" role="group" aria-label="Bot rank"></div></div>
+      <canvas id="foe" aria-label="The bot's board"></canvas><div id="count2" aria-hidden="true"></div>
+    </div>
+    <div class="side right"><div class="box"><h2>Hold</h2><canvas id="foehold" width="200" height="116"></canvas></div><dl id="foestats"></dl></div>
   </section>
   <section id="coach">
     <div class="top"><h2>Helper</h2><span id="grade"></span></div>
@@ -31,6 +32,8 @@
     <div class="row"><button id="watch">Watch</button><button id="hide">Hide</button></div>
   </section>
 </main>
+<div id="stage"><div id="flash"></div><div id="call" role="status"></div><div id="results" hidden></div></div>
+<canvas id="fx" aria-hidden="true"></canvas>
 <dialog id="settings">
   <form method="dialog" novalidate>
     <h1>Settings</h1>

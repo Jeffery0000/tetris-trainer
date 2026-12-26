@@ -110,7 +110,7 @@ assert.equal(versus.match.rank.id, 's-'); versus.receive({ type: 'bot', epoch: -
 answer(); versus.tick(1000); versus.tick(9000); assert.equal(versus.bot.pieces, 1);
 versus.bot.hit(4, 0); versus.bot.combo = 0; answer(); versus.tick(20000); assert.ok(versus.bot.owner[0].includes('G'));
 for (let i = 0; i < 3; i++) { assert.equal(versus.match.winner, ''); versus.started = true; versus.bot.ready = true; versus.bot.move = null; versus.bot.nextAt = 1; assert.equal(versus.tick(30000).won, true); assert.equal(versus.match.you, i + 1); assert.equal(versus.done, true); if (i < 2) versus.reset(); }
-assert.equal(versus.match.winner, 'you'); versus.reset(); assert.equal(versus.match.you, 0);
+assert.equal(versus.match.winner, 'you'); assert.equal(versus.match.log.length, 3); assert.equal(versus.match.log[2].winner, 'you'); assert.equal(versus.match.log[2].bot.pieces, versus.bot.pieces); versus.reset(); assert.equal(versus.match.you, 0);
 while (!versus.over) versus.hard(1000); assert.equal(versus.match.bot, 1);
 
 // 7. Center 4-wide coach & wall

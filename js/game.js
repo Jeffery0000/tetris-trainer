@@ -41,7 +41,7 @@ export class Game {
       pieces: 0, lines: 0, keys: 0, mistakes: 0, bags: 0, garbage: this.lesson.id === 'dig' ? +this.start || 10 : 0, combo: 0, bestCombo: 0, tspins: 0, grades: [], last: '', turn: { epoch: this.epoch, values: null }, waiting: new Map(), reveal: false, b2b: 0, label: '', time: 0, started: false,
       attack: 0, sent: 0, cancelled: 0, garbageCleared: 0, scoreVal: 0, level: 1, incoming: [], ended: '', endedAt: 0, faults: 0, pieceMoves: 0, softDist: 0, danger: false });
     if (this.lesson.id === 'versus') {
-      const rank = rankOf(this.opts.league); if (!this.match || this.match.winner || this.match.rank !== rank) this.match = { rank, you: 0, bot: 0, winner: '' };
+      const rank = rankOf(this.opts.league); if (!this.match || this.match.winner || this.match.rank !== rank) this.match = { rank, you: 0, bot: 0, winner: '', log: [] };
       this.bot = new Bot(rank); this.askBot();
     }
     this.draw = bagger(Math.floor(Math.random() * 2147483000) + 1);
@@ -68,6 +68,7 @@ export class Game {
   endRound(winner, now) {
     if (this.ended) return; this.ended = winner; this.endedAt = now; this.match[winner]++;
     if (winner === 'you') this.done = true;
+    const of = (p) => ({ attack: p.attack, dug: p.garbageCleared, pieces: p.pieces }); this.match.log.push({ winner, time: this.time, you: of(this), bot: of(this.bot) });
     if (this.match[winner] >= WINS) this.match.winner = winner;
   }
   // What the finder says about one opener: 'done', 'no', or a chance from 0 to 1 (null while it is still counting)
@@ -133,8 +134,8 @@ export class Game {
       if (now < bot.nextAt || !bot.ready) return null;
       const sent = bot.place(now);
       if (sent) this.incoming.push({ lines: sent, at: now + GARBAGE_MS, col: Math.floor(random() * 10) });
-      if (bot.over) { this.endRound('you', now); return { won: true }; }
-      this.askBot(); return { warned: sent >= 4 ? sent : 0 };
+      if (bot.over) { this.endRound('you', now); return { won: true, sent }; }
+      this.askBot(); return { warned: sent >= 4 ? sent : 0, sent };
     }
     return null;
   }

@@ -140,6 +140,7 @@ export function normalizeSoundName(filename) {
     btb_break: 'b2bBreak',
     combobreak: 'b2bBreak',
     allclear: 'empty',
+    countdown1: 'count1', countdown2: 'count2', countdown3: 'count3', go: 'go',
     ko: 'ko',
     topout: 'over',
     gameover: 'over',

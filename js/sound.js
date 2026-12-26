@@ -180,6 +180,14 @@ const SYNTH = {
     sine(125, 38, 0.16, 0.8, 0, 0.001);
     tap(420, 0.08, 0.24, 0, 1.1);
   },
+  count: () => {
+    bell(note(7), 0.2, 0.3, 0, 2, 1.2);
+    tap(1500, 0.02, 0.12, 0, 2);
+  },
+  go: () => {
+    [0, 7, 12].forEach((k) => bell(note(k + 19), 0.42, 0.18, 0, 2, 1.4));
+    sine(150, 48, 0.12, 0.5, 0, 0.001);
+  },
   ko: () => {
     sine(155, 42, 0.18, 0.72, 0, 0.001);
     [0, 7, 12, 16].forEach((k, i) => bell(note(k + 12), 0.36, 0.2, i * 0.04, 2, 1.5));
@@ -230,7 +238,7 @@ export function play(name, ...a) {
       if (hit) return;
     } else if (name === 'surgeBlast') {
       if (playClip('clearbtb') || playClip('btb_3') || playClip('clearquad')) return;
-    } else if (playClip(name)) {
+    } else if (playClip(name === 'count' ? `count${a[0]}` : name)) {
       return;
     }
   }
