@@ -17,9 +17,9 @@ const go = (name, now) => { phase = { name, at: now, step: 0 }; };
 
 // ---------- words over the boards ----------
 function call(title, sub, color, kind) {
-  const el = $('call'); el.className = ''; el.innerHTML = `<b>${title}</b>${sub ? `<span>${sub}</span>` : ''}`; el.style.setProperty('--c', color); void el.offsetWidth; el.className = 'on ' + kind;
+  const el = $('call'); el.className = ''; el.innerHTML = `<b>${title}</b>${sub ? `<span>${sub}</span>` : ''}`; el.style.setProperty('--c', color); void el.offsetWidth; el.className = 'on ' + kind; clearTimeout(call.off); if (kind === 'round') call.off = setTimeout(() => { el.className = ''; }, 950); // timed, since with reduced motion there is no fade to hide it
 }
-function count(text) { for (const id of ['count1', 'count2']) { const el = $(id); el.textContent = text; el.className = ''; void el.offsetWidth; el.className = text === 'GO' ? 'go' : 'on'; } }
+function count(text) { clearTimeout(count.off); count.off = setTimeout(() => { for (const id of ['count1', 'count2']) $(id).className = ''; }, 580); for (const id of ['count1', 'count2']) { const el = $(id); el.textContent = text; el.className = ''; void el.offsetWidth; el.className = text === 'GO' ? 'go' : 'on'; } }
 export function clear() {
   $('call').className = ''; $('results').hidden = true; for (const id of ['count1', 'count2']) { $(id).className = ''; $(id).textContent = ''; }
   for (const a of anims) a.cancel(); anims = []; blocks = []; shots = []; hidden = '';
