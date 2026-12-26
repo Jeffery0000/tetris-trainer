@@ -2,7 +2,7 @@ import { H, cellKey, spawn, cellsOf, fits, landing, rotate, shift, drop, lock, b
 import { advance, boardFor, slim, newRun, opening } from './mech.js';
 import { ART } from './openers.js';
 import { garbage, wall, grade } from './coach.js';
-import { MODES, STARTS, SIDES, FIND } from './lessons.js';
+import { MODES, STARTS, SIDES, FINDS } from './lessons.js';
 import { BLITZ_MS, KO_LINES, attackFor, blitzLevel, blitzScore, isFinesseFault, cancelGarbage, popReadyGarbage, pushGarbage, nextWave } from './tetrio.js';
 
 export const NEXT = 5;
@@ -32,7 +32,7 @@ export class Game {
     } else {
       const id = this.lesson.id; this.startHold = '';
       this.run = null; this.rows = id === 'dig' ? garbage(+this.start || 10, Math.random) : id === 'four' && this.start === 'combo' ? wall(16, Math.random, this.side === 'center') : Array(H).fill(0);
-      this.runs = this.finder ? Object.fromEntries(FIND.map(([op]) => [op, newRun(opening(op), this.rows)])) : null; this.found = {}; this.pick = '';
+      this.runs = this.finder ? Object.fromEntries(FINDS.map((id) => { const [op, m] = id.split(':'); return [id, newRun(opening(op, m ? 'mirror' : 'normal', true), this.rows)]; })) : null; this.found = {}; this.pick = '';
       this.owner = this.rows.map((r) => Array.from({ length: 10 }, (_, x) => ((r >> x) & 1 ? 'G' : '')));
     }
     Object.assign(this, { q: [], all: [], hold: this.startHold, canHold: true, undoStack: [], hint: null, stuck: false, off: false, rerolls: 0, over: false, done: false, asked: false,
@@ -60,11 +60,11 @@ export class Game {
   }
   // What the finder says about one opener: 'done', 'no', or a chance from 0 to 1 (null while it is still counting)
   status(op) { const r = this.runs[op], f = this.found[op]; return r && finished(r) ? 'done' : !r || (f && !f.hint) ? 'no' : f ? f.chance : null; }
-  choose(op) { this.pick = this.pick === op ? '' : op; this.hint = (this.pick && this.found[op] && this.found[op].hint) || null; }
+  choose(op) { this.pick = this.pick === op ? '' : op; const f = this.pick && this.found[op]; this.hint = (f && f.epoch === this.epoch && f.hint) || null; }
   receive(d) {
     if (d.type === 'find') {
       if (d.epoch !== this.epoch) return;
-      this.found[d.op] = { hint: d.hint, chance: d.chance ?? (d.hint && this.found[d.op] ? this.found[d.op].chance : null) }; if (d.op === this.pick) this.hint = d.hint; return;
+      this.found[d.op] = { epoch: d.epoch, hint: d.hint, chance: d.chance ?? (d.hint && this.found[d.op] ? this.found[d.op].chance : null) }; if (d.op === this.pick) this.hint = d.hint; return;
     }
     if (d.type === 'stack') {
       const v = d.hint && new Map(d.hint.values), w = this.waiting.get(d.epoch);

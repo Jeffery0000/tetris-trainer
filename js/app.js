@@ -1,6 +1,6 @@
 import { SHAPES, cellsOf, fits } from './engine.js';
 import { Game, NEXT } from './game.js';
-import { MODES, SIDES, FIND } from './lessons.js';
+import { MODES, SIDES, FIND, FINDS } from './lessons.js';
 import { play, volume, wake, loadCustomSfx, clearCustomSfx } from './sound.js';
 import { BLITZ_MS, blitzGravity, apmScore, vsScore } from './tetrio.js';
 import { loadSavedAssets, importFiles, clearSkin, clearSfx } from './assets.js';
@@ -25,9 +25,10 @@ for (const w of workers) {
   w.onmessage = (e) => { game.receive(e.data); panel(); };
   w.onerror = () => { $('tip').textContent = 'The helper could not load. Refresh the page.'; };
 }
-// The opener finder replays each opener many times, so each one gets its own thread while that mode is open
+// The opener finder replays each opener many times, so each one gets its own thread (one per side on faster computers) while that mode is open
 let finders = null;
-function finder(op) {
+function finder(id) {
+  const op = navigator.hardwareConcurrency >= 12 ? id : id.split(':')[0];
   finders ||= new Map();
   if (!finders.has(op)) { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onmessage = workers[0].onmessage; w.onerror = workers[0].onerror; finders.set(op, w); }
   return finders.get(op);
@@ -103,14 +104,17 @@ function act(k) {
   if (d && game.rotate(d)) { play(game.cur.spin ? 'ready' : 'turn'); touched(); pauseUntil = last + opts.dcd * F; if (held.has('soft') && !opts.sdf) game.soft(); }
 }
 const down = new Set();
+function goBack() { stopWatch(); if (game.undo()) newPiece(); panel(); }
 function actionFor(code) { const k = Object.keys(opts.keys).find((a) => opts.keys[a] === code); return k && k.replace('2', ''); }
 addEventListener('keydown', (e) => {
   if ($('settings').open) return;
+  // Ctrl+Z always takes back a piece, like TETR.IO; holding it keeps going back
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') { wake(); e.preventDefault(); update(Math.max(last, e.timeStamp)); goBack(); return; }
   const k = actionFor(e.code); if (!k || e.ctrlKey || e.metaKey) return;
   wake(); e.preventDefault(); if (e.repeat || down.has(e.code)) return; down.add(e.code);
   const now = Math.max(last, e.timeStamp); update(now);
   if (k === 'restart') { restart(); return; }
-  if (k === 'undo') { stopWatch(); if (game.undo()) newPiece(); panel(); return; }
+  if (k === 'undo') { goBack(); return; }
   if (watching) return;
   if (!game.started && game.cur) { game.started = true; startAt = now; fallAt = now; }
   if (k === 'hard' && now < guardUntil) return;
@@ -462,14 +466,14 @@ function panel() {
   if (game.finder) list();
   const h = shown(), bad = game.last === 'Mistake' || game.last === 'OK';
   const grade = game.stack && !game.reveal ? game.last : ''; $('grade').textContent = $('grade').dataset.g = grade;
-  $('tip').textContent = game.finder && !h ? (FIND.every(([op]) => game.status(op) === 'no') ? `Nothing fits. ${key('restart')} for new pieces` : !game.pick ? 'Click one to see how to build it' : game.status(game.pick) === 'no' ? 'This one no longer fits' : '') : [last - wrongAt < 900 ? 'Wrong spot, try again' : h && h.useHold ? 'Hold first' : h && h.spin && h.clears ? 'Spin it in' : '', grade && bad ? `${key('undo')} to redo` : ''].filter(Boolean).join('\n');
+  $('tip').textContent = game.finder && !h ? (FINDS.every((id) => game.status(id) === 'no') ? `Nothing fits. ${key('restart')} for new pieces` : !game.pick ? 'Click a % to see how to build it' : game.status(game.pick) === 'no' ? 'This one no longer fits' : '') : [last - wrongAt < 900 ? 'Wrong spot, try again' : h && h.useHold ? 'Hold first' : h && h.spin && h.clears ? 'Spin it in' : '', grade && bad ? `${key('undo')} to redo` : ''].filter(Boolean).join('\n');
 }
 // Opener finder: how likely each opener is with these pieces
 function list() {
-  for (const b of $('found').children) {
-    const op = b.dataset.op, s = game.status(op), f = game.found[op], pct = typeof s === 'number' ? Math.round(s * 20) * 5 : 0;
+  for (const b of $('found').querySelectorAll('button')) {
+    const op = b.dataset.op, s = game.status(op), pct = typeof s === 'number' ? Math.round(s * 20) * 5 : 0;
     b.setAttribute('aria-pressed', op === game.pick); b.disabled = s === 'no' || s === 'done'; b.dataset.s = s === 'done' ? 'good' : typeof s !== 'number' ? s || 'wait' : pct >= 60 ? 'good' : pct >= 30 ? 'fair' : 'poor';
-    b.children[1].textContent = s === 'done' ? 'Done' : s === 'no' ? 'No' : s === null ? '...' : pct < 5 ? 'Under 5%' : Math.min(95, pct) + '%'; b.title = f && f.hint && f.hint.flip ? 'Mirror side' : '';
+    b.textContent = s === 'done' ? 'Done' : s === 'no' ? 'No' : s === null ? '...' : pct < 5 ? '<5%' : Math.min(95, pct) + '%';
   }
 }
 function sides() {
@@ -479,9 +483,13 @@ function sides() {
     b.onclick = () => { opts.sides[id] = v; store(); restart(); sides(); }; el.append(b);
   }
 }
+for (const t of ['', 'Normal', 'Mirror']) { const h = document.createElement('small'); h.textContent = t; $('found').append(h); }
 for (const [op, name] of FIND) {
-  const b = document.createElement('button'), a = document.createElement('span'), c = document.createElement('b'); a.textContent = name; b.dataset.op = op; b.append(a, c);
-  b.onclick = () => { b.blur(); stopWatch(); game.choose(op); panel(); }; $('found').append(b);
+  const a = document.createElement('span'); a.textContent = name; $('found').append(a);
+  for (const [id, sideName] of [[op, 'normal'], [op + ':m', 'mirror']]) {
+    const b = document.createElement('button'); b.dataset.op = id; b.title = `${name}, ${sideName} side`;
+    b.onclick = () => { b.blur(); stopWatch(); game.choose(id); panel(); }; $('found').append(b);
+  }
 }
 function restart() { stopWatch(); game.reset(); clean(); newPiece(); panel(); }
 function clean() { trail = null; bits = []; pops = []; ring = null; rowsAt = wrongAt = spikeAt = -1e9; spikeTotal = 0; shout(''); }

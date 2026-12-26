@@ -19,8 +19,9 @@ const SHORT = [
   { pl: { S: '81 82 72 73', O: '52 62 53 63', J: '02 03 04 14', Z: '12 13 23 24', I: '83 84 85 86', L: '95 96 97 87', T: '40 31 41 51' }, clr: { T: [0, 1] } },
 ];
 export const OPENERS = { short: { sets: SHORT, then: { u: false, h: 1, r: 12, d: 0, uneven: false } }, long: { sets: LONG, then: { u: false, h: 1, r: 14, d: 0, uneven: false } } };
-// side: 'normal', 'mirror' or '' for whichever fits
-export const opening = (op, side = '') => (ART[op] ? { op, stage: 0, bag: 0, flip: side === 'mirror', side, from: '' } : { op, stage: 0, bag: 0 });
+// side: 'normal', 'mirror' or '' for whichever fits. stop: Mech Heart ends after its opener instead of going into the loop
+// (Mech Heart can only be mirrored with stop, because the loop is only written for the normal side)
+export const opening = (op, side = '', stop = false) => (ART[op] ? { op, stage: 0, bag: 0, flip: side === 'mirror', side, from: '' } : { op, stage: 0, bag: 0, ...(stop && { stop, flip: side === 'mirror', side }) });
 export const lengthOf = (op) => (ART[op] || OPENERS[op]).sets.length;
 const parse = (s) => s.split(' ').map((c) => [+c[0], +c.slice(1)]);
 
@@ -74,7 +75,7 @@ export function options(s) {
 export function after(s, phase, v) {
   if (ART[s.op]) return { ...s, stage: s.stage + 1, bag: s.bag + 1, from: v.to, end: s.stage + 1 >= ART[s.op].sets.length };
   const n = { ...s, bag: s.bag + 1, uneven: !s.uneven };
-  if (phase === 'opener') return s.stage + 1 < OPENERS[s.op].sets.length ? { ...s, stage: s.stage + 1, bag: s.bag + 1 } : { ...OPENERS[s.op].then, bag: s.bag + 1 };
+  if (phase === 'opener') return s.stage + 1 < OPENERS[s.op].sets.length ? { ...s, stage: s.stage + 1, bag: s.bag + 1 } : s.stop ? { ...s, stage: s.stage + 1, bag: s.bag + 1, end: true } : { ...OPENERS[s.op].then, bag: s.bag + 1 };
   if (phase === 'standard') n.r -= 2;
   if (phase === 'refill') { n.r += 8 - (s.u ? 4 : 2); if (s.u) n.h++; n.u = !s.u; }
   if (phase === 'drain') { n.d = (s.d + 1) % 3; n.r += (s.d ? 8 : 12) - 6; if (!s.d) n.h--; }
@@ -96,7 +97,9 @@ function layouts(s, phase) {
     for (const [p, c] of Object.entries(o.pl)) (clr[p] ? fixed : free)[p] = parse(c);
     const all = tilings(Object.values(free).flat(), Object.keys(free));
     const same = (t) => Object.keys(free).every((p) => cellKey(t[p]) === cellKey(free[p]));
-    for (const t of [...all.filter(same), ...all.filter((t) => !same(t))]) out.push({ pl: { ...fixed, ...t }, clr, right: [], loose: o.loose });
+    const turn = (pl) => (s.flip ? Object.fromEntries(Object.entries(pl).map(([p, c]) => [flipPiece(p), c.map(([x, y]) => [9 - x, y])])) : pl);
+    const turnClr = s.flip ? Object.fromEntries(Object.entries(clr).map(([p, r]) => [flipPiece(p), r])) : clr;
+    for (const t of [...all.filter(same), ...all.filter((t) => !same(t))]) out.push({ pl: turn({ ...fixed, ...t }), clr: turnClr, right: [], loose: o.loose });
     return out;
   }
   const top = s.u ? 1 + 3 * s.h : 3 * s.h - 1;

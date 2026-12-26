@@ -257,8 +257,11 @@ export async function importFiles(fileList) {
     if (f.name.toLowerCase().endsWith('.zip')) {
       const source = f.name.replace(/\.zip$/i, '');
       const entries = await unzip(await f.arrayBuffer());
-      for (const e of entries) e.source = source;
-      expanded.push(...entries);
+      for (const e of entries) {
+        // some downloads are a zip inside a zip
+        const inner = e.name.toLowerCase().endsWith('.zip') ? await unzip(await e.arrayBuffer()) : [e];
+        for (const x of inner) { x.source = source; expanded.push(x); }
+      }
     } else expanded.push(f);
   }
   let skinResult = null, sfxResult = null;
@@ -309,7 +312,7 @@ export async function importFiles(fileList) {
       const key = normalizeSoundName(f.name);
       if (!key) continue;
       map[key] = await f.arrayBuffer();
-      if (f.source) source = f.source;
+      if (f.source && (!source || !isVoice(key))) source = f.source;
       if (!isVoice(key)) onlyVoices = false;
       matched++;
     }

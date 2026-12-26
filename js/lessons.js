@@ -24,6 +24,8 @@ export const SIDES = {
 };
 // What the opener finder looks for
 export const FIND = [['short', 'Mech Heart'], ['ms2', 'MS2'], ['sdpc', 'SDPC'], ['stick', 'Stickspin'], ['ndt', 'New DT Cannon']];
+// Each one is looked for on both sides: 'ms2' is the normal side, 'ms2:m' the mirrored one
+export const FINDS = FIND.flatMap(([op]) => [op, op + ':m']);
 const loop = (s) => !s.op;
 export const STARTS = [
   { id: 'begin', name: 'The beginning', at: (s) => s.op && !s.stage },

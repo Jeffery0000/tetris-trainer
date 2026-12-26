@@ -70,9 +70,10 @@ dl :last-child { margin-bottom: 0; }
 #sides { display: flex; margin-bottom: 10px; background: #0c0e14; border: 1px solid #262c3b; border-radius: 3px; padding: 2px; gap: 2px; }
 #sides button { flex: 1; min-width: 0; padding: 5px 1px; font: 600 13px/1.2 var(--wide); text-transform: uppercase; letter-spacing: 0.04em; background: none; border: 0; color: var(--dim); }
 #sides button[aria-pressed=true] { background: var(--edge); color: #090b10; }
-#found button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; padding: 6px 10px; text-align: left; line-height: 1.2; font-family: var(--wide); letter-spacing: 0.04em; text-transform: uppercase; font-size: 14px; }
-#found b { font-family: var(--wide); white-space: nowrap; color: var(--dim); }
-#found [data-s=good] b { color: #8ee08b; } #found [data-s=fair] b { color: #f6d03c; } #found [data-s=poor] b { color: #f38927; } #found button:disabled { opacity: 0.4; cursor: default; } #found button[aria-pressed=true] { border-color: var(--edge); background: #232a3c; }
+#found { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px; gap: 4px; align-items: center; } #found[hidden] { display: none; }
+#found span { font-family: var(--wide); text-transform: uppercase; font-size: 11px; line-height: 1.2; } #found small { color: var(--dim); text-align: center; font-size: 11px; }
+#found button { min-width: 0; padding: 6px 0; text-align: center; line-height: 1.2; font-family: var(--wide); font-size: 12px; white-space: nowrap; color: var(--dim); }
+#found [data-s=good] { color: #8ee08b; } #found [data-s=fair] { color: #f6d03c; } #found [data-s=poor] { color: #f38927; } #found button:disabled { opacity: 0.4; cursor: default; } #found button[aria-pressed=true] { border-color: var(--edge); background: #232a3c; }
 #found:not([hidden]) ~ #tip { min-height: 34px; }
 #tip { min-height: 54px; padding-top: 10px; white-space: pre-line; font: 600 14px/1.35 var(--wide); letter-spacing: 0.03em; color: #d5dbe8; }
 .row { display: flex; gap: 8px; } #coach .row button { flex: 1; padding: 8px 4px; font: 700 14px/1.2 var(--wide); text-transform: uppercase; letter-spacing: 0.06em; }
