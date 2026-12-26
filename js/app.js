@@ -152,7 +152,7 @@ function landed(was, floor, wasDanger) {
     rowsAt = last; rowsGone = cleared;
     if (surge) play('surgeBlast');
     else if (empty) play('empty');
-    else play(big ? 'big' : 'clear', n, game.combo - 1, game.b2b, spin);
+    else play(big ? 'big' : 'clear', n, game.combo - 1, game.b2b, spin, p);
     if (broke && !surge) play('b2bBreak');
     if (surged && chain === 4) play('surge');
     if (cancelled) play('cancel');
@@ -507,7 +507,7 @@ $('hide').onclick = (e) => { e.target.blur(); opts.hints = !opts.hints; store();
 function settings() {
   const hd = $('handling'); hd.innerHTML = '';
   const field = (name, el) => { const l = document.createElement('label'); l.append(name, el); hd.append(l); };
-  for (const [k, n, stepBy, max] of [['das', 'DAS (frames)', 0.5, 20], ['arr', 'ARR (frames)', 0.1, 5], ['dcd', 'DCD (frames)', 1, 20]]) {
+  for (const [k, n, stepBy, max] of [['das', 'DAS (frames)', 0.1, 20], ['arr', 'ARR (frames)', 0.1, 5], ['dcd', 'DCD (frames)', 0.1, 20]]) {
     const i = Object.assign(document.createElement('input'), { type: 'number', step: stepBy, min: 0, max, value: opts[k] });
     i.onchange = () => { const v = Math.min(max, Math.max(0, +i.value)); i.value = opts[k] = Number.isFinite(v) ? v : DEFAULTS[k]; store(); }; field(n, i);
   }
@@ -516,7 +516,7 @@ function settings() {
   const cd = Object.assign(document.createElement('input'), { type: 'checkbox', checked: opts.cancelDas }); cd.style.width = '18px'; cd.onchange = () => { opts.cancelDas = cd.checked; store(); }; field('Cancel DAS on reverse', cd);
   const g = document.createElement('select'); for (const [v, t] of [['off', 'Off'], ['slow', 'Slow'], ['normal', 'Normal']]) g.add(new Option(t, v, false, opts.gravity === v));
   g.onchange = () => { opts.gravity = g.value; store(); }; field('Gravity', g);
-  const vol = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.05, value: opts.volume }); vol.oninput = () => { opts.volume = +vol.value; volume(opts.volume); wake(); play('drop'); store(); }; field('Sound', vol);
+  const vol = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.01, value: opts.volume }); vol.oninput = () => { opts.volume = +vol.value; volume(opts.volume); wake(); play('drop'); store(); }; field('Sound', vol);
   const c = Object.assign(document.createElement('input'), { type: 'checkbox', checked: opts.guard }); c.style.width = '18px'; c.onchange = () => { opts.guard = c.checked; store(); }; field('Stop accidental hard drops', c);
   const ks = $('keys'); ks.innerHTML = '';
   for (const k in KEYNAMES) {

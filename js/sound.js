@@ -1,7 +1,7 @@
 // Audio engine: plays user-loaded TETR.IO sound files (individual .ogg/.mp3/.wav or sprite atlas/.tpse)
 // and falls back to clean acoustic clicks + warm FM bells (no retro chiptune oscillators).
 let ac, out, noise, level = 0.4;
-let custom = null; // { kind: 'sprite', buf, atlas } | { kind: 'map', map: Map<string, AudioBuffer> }
+let custom = null; // { buf, atlas, map }: single files in map win over the sprite pack (buf + atlas)
 let pendingSfx = null;
 
 export function volume(v) { level = v; if (out) out.gain.value = v; }
@@ -26,16 +26,13 @@ export function wake() {
 async function decodeSfx(rec) {
   if (!rec || !ac) { pendingSfx = rec; return; }
   try {
-    if (rec.kind === 'sprite' && rec.buffer && rec.atlas) {
-      const buf = await ac.decodeAudioData(rec.buffer.slice(0));
-      custom = { kind: 'sprite', buf, atlas: rec.atlas };
-    } else if (rec.kind === 'map' && rec.map) {
-      const map = new Map();
-      for (const [k, ab] of Object.entries(rec.map)) {
-        try { map.set(k, await ac.decodeAudioData(ab.slice(0))); } catch { /* skip unreadable clip */ }
-      }
-      custom = map.size ? { kind: 'map', map } : null;
+    const map = new Map();
+    for (const [k, ab] of Object.entries(rec.map || {})) {
+      try { map.set(k, await ac.decodeAudioData(ab.slice(0))); } catch { /* skip unreadable clip */ }
     }
+    let buf = null;
+    if (rec.buffer && rec.atlas) try { buf = await ac.decodeAudioData(rec.buffer.slice(0)); } catch { /* unreadable pack */ }
+    custom = buf || map.size ? { buf, atlas: buf ? rec.atlas : {}, map } : null;
   } catch { custom = null; }
 }
 
@@ -48,19 +45,12 @@ export function clearCustomSfx() { custom = null; pendingSfx = null; }
 
 function playClip(key, gain = 1) {
   if (!custom || !ac || ac.state !== 'running') return false;
-  if (custom.kind === 'sprite') {
-    const span = custom.atlas[key]; if (!span) return false;
-    const src = ac.createBufferSource(), g = ac.createGain();
-    src.buffer = custom.buf; g.gain.value = gain;
-    src.connect(g).connect(out);
-    src.start(ac.currentTime, span[0], span[1]);
-    return true;
-  }
-  const buf = custom.map.get(key); if (!buf) return false;
+  const buf = custom.map.get(key), span = custom.atlas[key];
+  if (!buf && !span) return false;
   const src = ac.createBufferSource(), g = ac.createGain();
-  src.buffer = buf; g.gain.value = gain;
+  src.buffer = buf || custom.buf; g.gain.value = gain;
   src.connect(g).connect(out);
-  src.start(ac.currentTime);
+  if (buf) src.start(ac.currentTime); else src.start(ac.currentTime, span[0], span[1]);
   return true;
 }
 
@@ -215,6 +205,9 @@ const SYNTH = {
 export function play(name, ...a) {
   if (!ac || level <= 0 || ac.state !== 'running') return;
   if (custom) {
+    // Voices play over the effect; T-spin lines only for full T-spins with that many lines
+    if (name === 'big') { const [n, , , spin, p] = a; if (n === 4) playClip('vo_quad'); else if (p === 'T' && spin === 'full') playClip(`vo_tspin${n}`); }
+    else playClip(`vo_${name}`);
     if (name === 'clear') {
       const [, combo = 0] = a;
       let hit = playClip('clearline');

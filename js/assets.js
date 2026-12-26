@@ -104,6 +104,22 @@ function dataUrlToBuffer(url) {
 }
 
 // ---------- Sound name normalization ----------
+const VOICES = {
+  vo_tetrs: 'vo_quad', vo_tetris: 'vo_quad',
+  vo_tspinsingle: 'vo_tspin1', vo_tspindouble: 'vo_tspin2', vo_tspintriple: 'vo_tspin3',
+  vo_uwin: 'vo_done', vo_ulose: 'vo_over', vo_hurryup: 'vo_warn',
+};
+const isVoice = (key) => key.startsWith('vo_');
+// A new sprite pack replaces the old effects but keeps any voices already loaded
+async function saveSprite(name, buffer, atlas) {
+  const old = await dbGet('sfx');
+  const map = Object.fromEntries(Object.entries((old && old.map) || {}).filter(([k]) => isVoice(k)));
+  const voices = Object.keys(map).length;
+  const rec = { kind: 'sprite', name: voices ? `${name} + voices` : name, pack: name, buffer, atlas, map, count: Object.keys(atlas).length + voices };
+  await dbSet('sfx', rec);
+  return rec;
+}
+
 export function normalizeSoundName(filename) {
   const base = filename.toLowerCase().replace(/\.[^.]+$/, '').replace(/[^a-z0-9_]/g, '');
   const alias = {
@@ -147,6 +163,8 @@ export function normalizeSoundName(filename) {
     b2b_surge: 'surge',
   };
   if (alias[base]) return alias[base];
+  // Tetris Friends voice clips under their original names; these play on top of the sound effects
+  if (base.startsWith('vo_')) return VOICES[base] || null;
   if (/^combo_([1-9]|1[0-6])(_power)?$/.test(base)) return base;
   return null;
 }
@@ -256,9 +274,7 @@ export async function importFiles(fileList) {
       }
       const atlas = parseAtlas(data.customSoundAtlas);
       if (atlas && typeof data.customSounds === 'string') {
-        const rec = { kind: 'sprite', name: f.name, buffer: dataUrlToBuffer(data.customSounds), atlas, count: Object.keys(atlas).length };
-        await dbSet('sfx', rec);
-        sfxResult = rec;
+        sfxResult = await saveSprite(f.name, dataUrlToBuffer(data.customSounds), atlas);
       }
     } else if (['png', 'webp', 'jpg', 'jpeg', 'svg'].includes(ext)) {
       imgFiles.push({ f, ext });
@@ -282,25 +298,29 @@ export async function importFiles(fileList) {
   if (jsonFiles.length && audioFiles.length === 1) {
     const atlas = parseAtlas(JSON.parse(await jsonFiles[0].text()));
     if (atlas) {
-      const rec = { kind: 'sprite', name: audioFiles[0].source || audioFiles[0].name, buffer: await audioFiles[0].arrayBuffer(), atlas, count: Object.keys(atlas).length };
-      await dbSet('sfx', rec);
-      sfxResult = rec;
+      sfxResult = await saveSprite(audioFiles[0].source || audioFiles[0].name, await audioFiles[0].arrayBuffer(), atlas);
     }
   } else if (audioFiles.length) {
     // Individual sound files (e.g. move.ogg, rotate.ogg, harddrop.ogg, combo_1.ogg ...)
     const existing = await dbGet('sfx');
-    const map = existing && existing.kind === 'map' ? { ...existing.map } : {};
-    let matched = 0, source = '';
+    const map = { ...(existing && existing.map) };
+    let matched = 0, source = '', onlyVoices = true;
     for (const f of audioFiles) {
       const key = normalizeSoundName(f.name);
       if (!key) continue;
       map[key] = await f.arrayBuffer();
       if (f.source) source = f.source;
+      if (!isVoice(key)) onlyVoices = false;
       matched++;
     }
     if (matched > 0) {
       const count = Object.keys(map).length;
-      const rec = { kind: 'map', name: source || `${count} sound${count === 1 ? '' : 's'}`, map, count };
+      const sprite = existing && existing.kind === 'sprite';
+      let pack = existing ? existing.pack ?? (/^\d+ sounds?$/.test(existing.name) ? '' : existing.name) : '', name;
+      if (pack && (sprite || onlyVoices)) name = `${pack} + ${onlyVoices ? 'voices' : source || `${matched} sound${matched === 1 ? '' : 's'}`}`;
+      else { name = source || `${count} sound${count === 1 ? '' : 's'}`; pack = onlyVoices ? '' : source; }
+      // Loose files go on top of a sprite pack instead of replacing it
+      const rec = { ...(sprite ? existing : { kind: 'map' }), name, pack, map, count: sprite ? Object.keys({ ...existing.atlas, ...map }).length : count };
       await dbSet('sfx', rec);
       sfxResult = rec;
     }
