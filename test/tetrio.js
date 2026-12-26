@@ -5,6 +5,7 @@ import { Game } from '../js/game.js';
 import { BLITZ_MS, attackFor, vsScore, apmScore, blitzLevel, blitzGravity, blitzScore, isFinesseFault, cancelGarbage, popReadyGarbage, pushGarbage } from '../js/tetrio.js';
 import { wall, comboing, advise } from '../js/coach.js';
 import { sliceSkin, normalizeSoundName, parseAtlas, unzip } from '../js/assets.js';
+import { think } from '../js/bot.js';
 import { deflateRawSync } from 'node:zlib';
 
 // 1. TETR.IO Season 2 base attack, multiplier combo, B2B chaining, Surge, and All Clear
@@ -96,13 +97,21 @@ const doneEv = blitz.tick(BLITZ_MS);
 assert.equal(doneEv.blitzDone, true);
 assert.equal(blitz.done, true);
 
-const versus = new Game('versus', '', { friendly: true, retry: true, opener: 'short' }, () => {});
+const asked = [], versus = new Game('versus', '', { friendly: true, retry: true, opener: 'short', league: 's-' }, (d) => asked.push(d));
 versus.started = true;
 versus.incoming.push({ lines: 3, at: 500, col: 4 });
 assert.equal(versus.hard(1000, rng(7)), 'ok');
 assert.equal(versus.fx.rose, 3);
 assert.equal(versus.rows[0] > 0, true);
 assert.equal(versus.undo(), false); // undo disabled in Versus
+// The bot plays, a stale answer is ignored, garbage goes both ways, and rounds add up to a match
+const answer = () => { const d = asked.pop(); versus.receive({ type: 'bot', epoch: d.epoch, turn: d.turn, move: think(d.pos, d.skill, rng(5)) }); };
+assert.equal(versus.match.rank.id, 's-'); versus.receive({ type: 'bot', epoch: -1, turn: 0, move: null }); assert.equal(versus.bot.ready, false);
+answer(); versus.tick(1000); versus.tick(9000); assert.equal(versus.bot.pieces, 1);
+versus.bot.hit(4, 0); versus.bot.combo = 0; answer(); versus.tick(20000); assert.ok(versus.bot.owner[0].includes('G'));
+for (let i = 0; i < 3; i++) { assert.equal(versus.match.winner, ''); versus.started = true; versus.bot.ready = true; versus.bot.move = null; versus.bot.nextAt = 1; assert.equal(versus.tick(30000).won, true); assert.equal(versus.match.you, i + 1); assert.equal(versus.done, true); if (i < 2) versus.reset(); }
+assert.equal(versus.match.winner, 'you'); versus.reset(); assert.equal(versus.match.you, 0);
+while (!versus.over) versus.hard(1000); assert.equal(versus.match.bot, 1);
 
 // 7. Center 4-wide coach & wall
 const cw = wall(16, rng(11), true);

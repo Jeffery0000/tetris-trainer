@@ -3,9 +3,11 @@ import { advance, boardFor, slim, newRun, opening } from './mech.js';
 import { ART } from './openers.js';
 import { garbage, wall, grade } from './coach.js';
 import { MODES, STARTS, SIDES, FINDS } from './lessons.js';
-import { BLITZ_MS, KO_LINES, attackFor, blitzLevel, blitzScore, isFinesseFault, cancelGarbage, popReadyGarbage, pushGarbage, nextWave } from './tetrio.js';
+import { Bot } from './bot.js';
+import { rankOf } from './ranks.js';
+import { BLITZ_MS, GARBAGE_MS, attackFor, blitzLevel, blitzScore, isFinesseFault, cancelGarbage, popReadyGarbage, pushGarbage } from './tetrio.js';
 
-export const NEXT = 5;
+export const NEXT = 5, WINS = 3; // rounds needed to win a Versus match
 const starts = new Map(), POINTS = { Best: 100, Good: 80, OK: 50, Mistake: 0 };
 
 const finished = (run) => !!run.s.end || !run.s.op;
@@ -37,7 +39,11 @@ export class Game {
     }
     Object.assign(this, { q: [], all: [], hold: this.startHold, canHold: true, undoStack: [], hint: null, stuck: false, off: false, rerolls: 0, over: false, done: false, asked: false,
       pieces: 0, lines: 0, keys: 0, mistakes: 0, bags: 0, garbage: this.lesson.id === 'dig' ? +this.start || 10 : 0, combo: 0, bestCombo: 0, tspins: 0, grades: [], last: '', turn: { epoch: this.epoch, values: null }, waiting: new Map(), reveal: false, b2b: 0, label: '', time: 0, started: false,
-      attack: 0, sent: 0, cancelled: 0, garbageCleared: 0, scoreVal: 0, level: 1, kos: 0, koMeter: 0, incoming: [], nextWaveAt: 0, faults: 0, pieceMoves: 0, softDist: 0, danger: false });
+      attack: 0, sent: 0, cancelled: 0, garbageCleared: 0, scoreVal: 0, level: 1, incoming: [], ended: '', endedAt: 0, faults: 0, pieceMoves: 0, softDist: 0, danger: false });
+    if (this.lesson.id === 'versus') {
+      const rank = rankOf(this.opts.league); if (!this.match || this.match.winner || this.match.rank !== rank) this.match = { rank, you: 0, bot: 0, winner: '' };
+      this.bot = new Bot(rank); this.askBot();
+    }
     this.draw = bagger(Math.floor(Math.random() * 2147483000) + 1);
     if (this.friendly) this.ask('bag'); else { this.fill(); this.next(); this.ask('hint'); }
   }
@@ -58,10 +64,17 @@ export class Game {
     if (type === 'bag') { if (this.asked) return; this.asked = true; }
     this.send({ type, epoch: type === 'bag' ? this.deal : this.epoch, run: slim(this.run), hold: this.hold, queue: this.friendly ? (type === 'bag' || ART[this.op] ? this.q : this.q.slice(0, 13))  : this.seen(), canHold: this.canHold });
   }
+  askBot() { this.send({ type: 'bot', epoch: this.deal, turn: this.bot.turn, pos: this.bot.pos, skill: this.bot.skill }); }
+  endRound(winner, now) {
+    if (this.ended) return; this.ended = winner; this.endedAt = now; this.match[winner]++;
+    if (winner === 'you') this.done = true;
+    if (this.match[winner] >= WINS) this.match.winner = winner;
+  }
   // What the finder says about one opener: 'done', 'no', or a chance from 0 to 1 (null while it is still counting)
   status(op) { const r = this.runs[op], f = this.found[op]; return r && finished(r) ? 'done' : !r || (f && !f.hint) ? 'no' : f ? f.chance : null; }
   choose(op) { this.pick = this.pick === op ? '' : op; const f = this.pick && this.found[op]; this.hint = (f && f.epoch === this.epoch && f.hint) || null; }
   receive(d) {
+    if (d.type === 'bot') { if (this.bot && d.epoch === this.deal && d.turn === this.bot.turn) { this.bot.move = d.move; this.bot.ready = true; } return; }
     if (d.type === 'find') {
       if (d.epoch !== this.epoch) return;
       this.found[d.op] = { epoch: d.epoch, hint: d.hint, chance: d.chance ?? (d.hint && this.found[d.op] ? this.found[d.op].chance : null) }; if (d.op === this.pick) this.hint = d.hint; return;
@@ -111,24 +124,23 @@ export class Game {
   softStep() { if (this.fall()) { this.softDist++; return true; } return false; }
   fall() { if (this.live && fits(this.rows, this.cur.p, this.cur.x, this.cur.y - 1, this.cur.r)) { this.cur = { ...this.cur, y: this.cur.y - 1, spin: '' }; return true; } return false; }
   get ghostY() { return landing(this.rows, this.cur); }
-  // Advance timed modes (Blitz clock and Versus incoming garbage)
+  // Advance timed modes (Blitz clock and the Versus opponent)
   tick(now, random = Math.random) {
     if (!this.live || !this.started) return null;
     if (this.lesson.id === 'blitz' && this.time >= BLITZ_MS) { this.time = BLITZ_MS; this.done = true; return { blitzDone: true }; }
     if (this.lesson.id === 'versus') {
-      if (!this.nextWaveAt) { const w = nextWave(this.kos, random); this.nextWaveAt = now + Math.max(3000, w.waitMs); return null; }
-      if (now >= this.nextWaveAt) {
-        const w = nextWave(this.kos, random);
-        this.incoming.push({ lines: w.lines, at: now + 900, col: w.col });
-        this.nextWaveAt = now + nextWave(this.kos, random).waitMs;
-        return { warned: w.lines };
-      }
+      const bot = this.bot; if (!bot.nextAt) { bot.nextAt = now + bot.wait(); return null; }
+      if (now < bot.nextAt || !bot.ready) return null;
+      const sent = bot.place(now);
+      if (sent) this.incoming.push({ lines: sent, at: now + GARBAGE_MS, col: Math.floor(random() * 10) });
+      if (bot.over) { this.endRound('you', now); return { won: true }; }
+      this.askBot(); return { warned: sent >= 4 ? sent : 0 };
     }
     return null;
   }
   save() {
-    const { rows, owner, runs, q, hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last, attack, sent, cancelled, garbageCleared, scoreVal, level, kos, koMeter, faults, danger } = this;
-    this.undoStack.push({ rows, owner, runs, q: q.slice(), hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last, attack, sent, cancelled, garbageCleared, scoreVal, level, kos, koMeter, faults, danger, grades: this.grades.slice(), all: this.friendly ? this.all.slice() : this.all, count: this.all.length }); if (this.undoStack.length > 200) this.undoStack.shift();
+    const { rows, owner, runs, q, hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last, attack, sent, cancelled, garbageCleared, scoreVal, level, faults, danger } = this;
+    this.undoStack.push({ rows, owner, runs, q: q.slice(), hold, canHold, run, pieces, lines, bags, b2b, off, garbage, combo, bestCombo, tspins, last, attack, sent, cancelled, garbageCleared, scoreVal, level, faults, danger, grades: this.grades.slice(), all: this.friendly ? this.all.slice() : this.all, count: this.all.length }); if (this.undoStack.length > 200) this.undoStack.shift();
   }
   undo() {
     const u = !['sprint', 'blitz', 'versus'].includes(this.lesson.id) && this.undoStack.pop(); if (!u) return false;
@@ -180,16 +192,14 @@ export class Game {
     const prevLevel = this.level;
     if (this.lesson.id === 'blitz') this.level = blitzLevel(this.lines);
     const leveledUp = this.level > prevLevel;
-    let cancelled = 0, sent = atk.attack, ko = false, rose = 0;
+    let cancelled = 0, sent = atk.attack, rose = 0;
     if (this.lesson.id === 'versus') {
       if (atk.attack > 0) {
         const c = cancelGarbage(this.incoming, atk.attack);
         cancelled = c.cancelled; sent = c.sent; this.cancelled += cancelled;
-        this.koMeter += sent;
-        while (this.koMeter >= KO_LINES) { this.koMeter -= KO_LINES; this.kos++; ko = true; }
-        if (ko && this.incoming.length) this.incoming.pop();
+        if (sent) this.bot.hit(sent, now);
       } else if (n === 0) {
-        const masks = popReadyGarbage(this.incoming, now, random);
+        const masks = popReadyGarbage(this.incoming, now, random, 0);
         if (masks.length) {
           const pushed = pushGarbage(this.rows, this.owner, masks);
           this.rows = pushed.rows; this.owner = pushed.owner; rose = masks.length;
@@ -199,10 +209,11 @@ export class Game {
     }
     this.attack += atk.attack; this.sent += sent;
     this.danger = this.rows.slice(16).some((r) => r !== 0);
-    this.fx = { cells, cleared: res.cleared, spin: a.spin, p, empty, attack: atk.attack, sent, cancelled, surge: atk.surge, broke: atk.broke, surged: atk.surged, chain: atk.chain, ko, rose, leveledUp };
+    this.fx = { cells, cleared: res.cleared, spin: a.spin, p, empty, attack: atk.attack, sent, cancelled, surge: atk.surge, broke: atk.broke, surged: atk.surged, chain: atk.chain, rose, leveledUp };
     this.q.shift(); this.canHold = true;
     const id = this.lesson.id;
     if ((id === 'sprint' && this.lines >= 40) || (id === 'dig' && !this.garbage) || (id === 'four' && !n && (this.start === 'combo' || this.undoStack[this.undoStack.length - 1].combo)) || (this.run && this.run.s.end)) this.done = true;
-    this.next(); this.sync(); return 'ok';
+    this.next(); if (this.over && this.match) this.endRound('bot', now);
+    this.sync(); return 'ok';
   }
 }

@@ -4,7 +4,7 @@ import { H, reach, cellKey } from './engine.js';
 export const BLITZ_MS = 120000;
 export const SURGE_AT = 4; // B2B x4 starts charging Surge
 export const GARBAGE_CAP = 8; // max garbage rows that can rise on one placement
-export const KO_LINES = 25; // net attack needed for a KO in Versus
+export const GARBAGE_MS = 333; // garbage lands 20 frames after it is sent, as in TETR.IO
 
 const BASE_PLAIN = [0, 0, 1, 2, 4];
 const BASE_FULL = [0, 2, 4, 6, 8];
@@ -123,15 +123,4 @@ export function pushGarbage(rows, owner, masks) {
   const gOwners = masks.map((m) => Array.from({ length: 10 }, (_, x) => ((m >> x) & 1 ? 'G' : '')));
   const nextOwner = [...gOwners, ...owner.slice(0, H - n)];
   return { rows: nextRows, owner: nextOwner, topped };
-}
-
-// Generate the next simulated opponent spike for Versus mode.
-// Scales smoothly from ~24 APM upward as KOs increase.
-export function nextWave(kos, random) {
-  const apm = Math.min(72, 24 + kos * 4);
-  const roll = random();
-  const lines = roll < 0.25 ? 2 : roll < 0.55 ? 3 : roll < 0.85 ? 4 : roll < 0.96 ? 5 : 6;
-  const avgMs = (lines / apm) * 60000;
-  const waitMs = Math.round(avgMs * (0.75 + random() * 0.5));
-  return { lines, waitMs, col: Math.floor(random() * 10) };
 }

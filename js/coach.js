@@ -3,7 +3,7 @@ import { H, SHAPES, reach, rotate, shift, drop, lock, cellsOf, cellKey, fits } f
 import { flipPiece } from './openers.js';
 
 // Fast version of reach() without key paths
-function spots(rows, p) {
+export function spots(rows, p) {
   let top = 0; while (top < H && rows[top]) top++;
   const y0 = Math.min(H - 4, top + 1), seen = new Set(), q = [], out = new Map(), id = (a) => ((a.y * 14 + a.x + 3) * 4 + a.r) * 3 + (a.spin === 'full' ? 2 : a.spin ? 1 : 0);
   const land = (n) => { if (!n) return; const d = drop(rows, n), i = id(d); if (!seen.has(i)) { seen.add(i); q.push(d); } };
@@ -17,11 +17,11 @@ function spots(rows, p) {
   return [...out.values()];
 }
 const bit = (rows, x, y) => x < 0 || x > 9 || y < 0 || ((rows[y] >> x) & 1);
-const COUNT = Array.from({ length: 1024 }, (_, n) => { let c = 0; for (; n; n &= n - 1) c++; return c; });
-function heights(rows) { const h = Array(10).fill(0); for (let y = 0; y < H && rows[y]; y++) for (let x = 0; x < 10; x++) if ((rows[y] >> x) & 1) h[x] = y + 1; return h; }
+export const COUNT = Array.from({ length: 1024 }, (_, n) => { let c = 0; for (; n; n &= n - 1) c++; return c; });
+export function heights(rows) { const h = Array(10).fill(0); for (let y = 0; y < H && rows[y]; y++) for (let x = 0; x < 10; x++) if ((rows[y] >> x) & 1) h[x] = y + 1; return h; }
 
 // Best open T slot: T pointing down, both bottom corners and one top corner filled, sky open on the other side
-function slots(rows, h) {
+export function slots(rows, h) {
   let best = 0, at = null;
   for (let x = 1; x < 9; x++) for (let y = Math.max(0, h[x] - 1); y <= h[x]; y++) {
     if (bit(rows, x, y) || bit(rows, x, y + 1) || bit(rows, x - 1, y + 1) || bit(rows, x + 1, y + 1) || !bit(rows, x - 1, y) || !bit(rows, x + 1, y) || h[x] > y) continue;
