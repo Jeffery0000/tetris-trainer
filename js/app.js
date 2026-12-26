@@ -56,7 +56,7 @@ function update(now) {
     if (!playing()) {
       for (const k of ['left', 'right']) if (held.has(k)) side[k] += dt; // charge a move during the countdown
       fallAt = now; const ev = show.step(now, game.match);
-      if (ev === 'go') { game.started = true; startAt = now; arrLeft = 0; } else if (ev === 'next') { restart(); return; } else if (ev === 'end') results();
+      if (ev === 'go') { game.started = true; startAt = now; arrLeft = 0; panel(); } else if (ev === 'next') { restart(); return; } else if (ev === 'end') results();
       if (ev !== 'go') return;
     }
   }
@@ -497,7 +497,7 @@ function stats() {
   const html = list.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join(''); if (stats.html !== html) $('stats').innerHTML = stats.html = html;
 }
 function panel() {
-  mini($('hold'), game.hold ? [game.hold] : [], !game.canHold); mini($('next'), game.q.slice(1, NEXT + 1));
+  mini($('hold'), game.hold ? [game.hold] : [], !game.canHold); const first = game.match && !game.started ? 0 : 1; mini($('next'), game.q.slice(first, first + NEXT)); // before GO the first piece still waits in the queue, like TETR.IO
   let msg = ''; const key = (k) => keyName(opts.keys[k]);
   if (game.over || game.ended) {
     msg = game.ended ? '' : `Topped out. ${key('restart')} to restart`;
