@@ -31,7 +31,8 @@ main {
     repeating-linear-gradient(-45deg, transparent 0 28px, rgba(255, 255, 255, 0.012) 28px 29px),
     var(--bg);
 }
-#play { display: flex; flex: none; will-change: transform; filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.65)); }
+#play { display: flex; flex: none; will-change: transform; }
+.well::before, #rival .field::before { content: ''; position: absolute; inset: calc(var(--cell) * 3) 0 0; z-index: -1; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.65); } /* a still shadow: a filter would be blurred again every frame */
 .side { width: var(--side); flex: none; margin-top: calc(var(--cell) * 3); display: flex; flex-direction: column; }
 .box { background: rgba(5, 6, 9, 0.94); border: 2px solid var(--edge); }
 .box h2 { background: var(--edge); color: #0b0d13; padding: 2px 9px 2px; font-weight: 700; font-size: 13px; letter-spacing: 0.12em; }
@@ -79,7 +80,7 @@ dl :last-child { margin-bottom: 0; }
 .row { display: flex; gap: 8px; } #coach .row button { flex: 1; padding: 8px 4px; font: 700 14px/1.2 var(--wide); text-transform: uppercase; letter-spacing: 0.06em; }
 
 /* Versus: two boards side by side */
-#rival { display: flex; flex: none; filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.65)); } #rival .field { position: relative; } #foe { display: block; }
+#rival { display: flex; flex: none; isolation: isolate; will-change: transform; } #rival .field { position: relative; } #foe { display: block; }
 #rival .head { height: calc(var(--cell) * 3); padding: 0 0 7px 10px; display: flex; flex-direction: column; justify-content: flex-end; gap: 7px; }
 .top { display: flex; justify-content: space-between; align-items: center; }
 #badge { font: 700 31px/1 var(--wide); letter-spacing: 0.03em; color: var(--rank); text-shadow: 0 0 16px color-mix(in srgb, var(--rank) 60%, transparent); } #badge small, #me b { font: 700 15px/1 var(--wide); color: var(--ink); text-shadow: none; text-transform: uppercase; letter-spacing: 0.08em; margin-left: 6px; }

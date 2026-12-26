@@ -253,6 +253,14 @@ addEventListener('resize', resize);
 const X = (x) => x * size, Y = (y) => (SEE - 1 - y) * size;
 
 // Draw a group of cells as separate squares (uses loaded TETR.IO skin if present, otherwise built-in matte blocks)
+// Built-in blocks are painted once per color and size, then stamped, so a full board costs little each frame
+const stamps = new Map();
+function stamp(p, s, open) {
+  const r = devicePixelRatio || 1, key = p + s + (open ? '^' : '_') + r; let cv = stamps.get(key); if (cv) return cv;
+  if (stamps.size > 200) stamps.clear();
+  cv = document.createElement('canvas'); cv.width = cv.height = s * r; const c = cv.getContext('2d'); c.scale(r, r);
+  paintBlocks(c, [[0, 0]], p, s, () => 0, () => 0, open ? () => true : null); stamps.set(key, cv); return cv;
+}
 function drawGroup(c, cells, p, s, pxOf, pyOf, exposedTop = null) {
   const tile = customSkin && (customSkin[p] || (p === 'H' && customSkin.G));
   if (tile) {
@@ -265,6 +273,10 @@ function drawGroup(c, cells, p, s, pxOf, pyOf, exposedTop = null) {
     }
     return;
   }
+  if (Number.isInteger(s * (devicePixelRatio || 1))) { for (const [x, y] of cells) c.drawImage(stamp(p, s, !!(exposedTop && exposedTop(x, y))), pxOf(x), pyOf(y), s, s); return; }
+  paintBlocks(c, cells, p, s, pxOf, pyOf, exposedTop);
+}
+function paintBlocks(c, cells, p, s, pxOf, pyOf, exposedTop) {
   const lip = Math.max(2, Math.round(s * 0.12)), topLip = Math.max(2, Math.round(s * 0.07));
   for (const [x, y] of cells) {
     const px = pxOf(x), py = pyOf(y);
@@ -469,6 +481,7 @@ const like = (vs) => (game.time < 10000 ? '...' : (playedLike(vs) || { name: 'Un
 const clock = (ms) => { const t = ms / 1000, m = Math.floor(t / 60); return (m ? m + ':' + (t % 60).toFixed(2).padStart(5, '0') : t.toFixed(2)); };
 function stats() {
   const t = game.started ? (game.done || game.over ? game.time : last - startAt) : 0; if (!game.done && !game.over) game.time = t;
+  if (game.live && last - stats.at < 50) return; stats.at = last; // 20 times a second is plenty for numbers
   const id = game.lesson.id;
   const pps = ['Pieces / sec', game.time > 0 ? (game.pieces / game.time * 1000).toFixed(2) : '0.00'];
   const apm = ['APM', apmScore(game.attack, game.time).toFixed(1)];
@@ -575,6 +588,7 @@ function drawRival(now) {
     ftx.globalAlpha = Math.min(1, (900 - age) / 300); ftx.font = `700 ${Math.round(s * 1.05)}px "Bahnschrift Condensed", "Bahnschrift", sans-serif`; ftx.textAlign = 'center'; ftx.lineWidth = 5; ftx.strokeStyle = 'rgba(0,0,0,0.9)'; ftx.strokeText(text, 10 + w / 2, s * 5); ftx.fillStyle = '#fff'; ftx.fillText(text, 10 + w / 2, s * 5); ftx.globalAlpha = 1;
   }
   if (drawRival.hold !== b.hold) { drawRival.hold = b.hold; mini($('foehold'), b.hold ? [b.hold] : []); }
+  if (!game.ended && now - drawRival.at < 50) return; drawRival.at = now;
   const t = game.time, html = [['APM', apmScore(b.attack, t).toFixed(1)], ['Pieces / sec', (t > 0 ? b.pieces / t * 1000 : 0).toFixed(2)], ['VS', vsScore(b.attack, b.garbageCleared, t).toFixed(0)], ['Time', clock(t)]].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   if (drawRival.html !== html) $('foestats').innerHTML = drawRival.html = html;
 }
