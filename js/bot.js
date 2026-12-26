@@ -23,11 +23,11 @@ function value(rows, inc, aggro, w) {
   const tall = max + inc;
   return -holes * w.hole - bad * w.rows - deep * w.deep - bump * w.bump + aggro * (s.best * w.slot + well * 3) - tall * w.high - Math.max(0, tall - 10) * 4 - Math.max(0, tall - 14) * 14;
 }
-// skill: width (how many lines of play it follows), see (pieces it plans with), aggro (0 = just clears lines, 1 = plays for attack), slip (how far off the best move it can go)
+// skill: width (how many lines of play it follows), see (pieces it plans with), aggro (0 = just clears lines, 1 = plays for attack), slip (how often it misses the best move), lazy (how much it avoids digging through garbage)
 export function think(pos, skill, random = Math.random, w = W) {
-  const { aggro, width, slip = 0, off = 30 } = skill, queue = pos.queue.slice(0, skill.see), memo = new Map();
+  const { aggro, width, slip = 0, off = 30, lazy = 0 } = skill, queue = pos.queue.slice(0, skill.see), memo = new Map();
   const look = (rows, p) => { let t = 0; while (t < H && rows[t]) t++; const k = p + rows.slice(0, t).join(); let v = memo.get(k); if (!v) memo.set(k, (v = spots(rows, p))); return v; };
-  let layer = [{ rows: pos.rows, i: 0, hold: pos.hold || '', got: 0, b2b: pos.b2b, combo: pos.combo, inc: pos.inc || 0, root: null }], roots = null;
+  let layer = [{ rows: pos.rows, i: 0, hold: pos.hold || '', got: 0, b2b: pos.b2b, combo: pos.combo, inc: pos.inc || 0, g: pos.garbage || 0, root: null }], roots = null;
   for (let depth = 0; ; depth++) {
     const next = new Map();
     for (const s of layer) {
@@ -37,10 +37,11 @@ export function think(pos, skill, random = Math.random, w = W) {
       for (const [p, hold, i, useHold] of can) for (const m of look(s.rows, p)) {
         const res = lock(s.rows, m.cells), n = res.cleared.length, empty = n > 0 && !res.rows[0], a = attackFor({ lines: n, spin: m.spin, b2b: s.b2b, combo: s.combo, empty });
         let got = s.got + a.attack * w.atk * aggro + (n && !m.spin && !empty ? w.clear[n] * aggro + (1 - aggro) * (n * 5) : 0);
+        const dug = s.g && n ? res.cleared.filter((y) => y < s.g).length : 0; got -= dug * lazy;
         if (p === 'T' && !(m.spin === 'full' && n)) got -= w.wasteT * aggro;
         if (Math.min(...m.cells.map((c) => c[1])) > 19 || !fits(res.rows, 'O', 3, 19, 0)) got -= 5000;
         const inc = Math.max(0, s.inc - a.attack), combo = n ? s.combo + 1 : 0;
-        const st = { rows: res.rows, i, hold, got, b2b: a.b2b, combo, inc, root: s.root || { p, useHold, cells: m.cells, spin: m.spin } };
+        const st = { rows: res.rows, i, hold, got, b2b: a.b2b, combo, inc, g: s.g - dug, root: s.root || { p, useHold, cells: m.cells, spin: m.spin } };
         st.v = got + value(res.rows, inc, aggro, w) + aggro * w.b2b * Math.min(a.b2b, 8);
         const key = i + hold + (depth ? '' : p + m.k) + '|' + a.b2b + '|' + combo + '|' + res.rows.slice(0, 24).join(), old = next.get(key);
         if (!old || old.v < st.v) next.set(key, st);
@@ -67,12 +68,12 @@ export class Bot {
     this.fill();
   }
   fill() { while (this.q.length < 6) this.q.push(this.draw()); }
-  get pos() { return { rows: this.rows, hold: this.hold, queue: this.q.slice(), b2b: this.b2b, combo: this.combo, inc: this.incoming.reduce((t, g) => t + g.lines, 0) }; }
-  // Keeps it at its rank: it slips more often when it is playing above its usual attack and VS score, less when below
+  get pos() { return { rows: this.rows, hold: this.hold, queue: this.q.slice(), b2b: this.b2b, combo: this.combo, garbage: this.owner.filter((r) => r.includes('G')).length, inc: this.incoming.reduce((t, g) => t + g.lines, 0) }; }
+  // Keeps it at its rank: it slips more often when it attacks more than usual, and digs less when it has cleared more garbage than usual
   get skill() {
-    const { apm, vs, pps, skill: k } = this.rank, n = this.pieces + 20, atk = apm / 60 / pps, all = vs / 100 / pps;
-    const now = ((this.attack + atk * 20) / n / atk + (this.attack + this.garbageCleared + all * 20) / n / all) / 2;
-    return { ...k, slip: Math.min(0.6, k.slip * Math.min(2.5, Math.max(0.2, now ** 3))) };
+    const { apm, vs, pps, skill: k } = this.rank, n = this.pieces + 20, atk = apm / 60 / pps, dig = vs / 100 / pps - atk;
+    const a = (this.attack + atk * 20) / n / atk, d = (this.garbageCleared + dig * 20) / n / dig;
+    return { ...k, slip: Math.min(0.6, k.slip * Math.min(2.5, Math.max(0.2, a ** 3))), lazy: k.lazy * Math.min(3, d ** 2) };
   }
   // Time until its next piece lands; people don't place at an even beat
   wait() { return (1000 / this.rank.pps) * (0.65 + this.random() * 0.7); }
